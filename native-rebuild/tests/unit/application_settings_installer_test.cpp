@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
             }
             stop.cancelled=true;
             routes::TryBoth(stop,[](bool)->ManifestResponse{throw std::runtime_error("cancelled request made network call");});
-            Check(routes::Asset("1.2.0",true)=="https://cnb.cool/covedesktop/desktop/-/releases/download/v1.2.0/CoveDesktop-1.2.0-x64-Full-Setup.exe"
+            Check(routes::Asset("1.2.0",true)=="https://cnb.cool/menghuangongdian/Covedesktop/-/releases/download/v1.2.0/CoveDesktop-1.2.0-x64-Full-Setup.exe"
                 && routes::Asset("1.2.0",false)==release.installer.url,"deterministic mirror URLs");
         }
         std::string signedFeed=R"({"payload":"{\"version\":\"1.1.7.27\"}","signature":"6746808B7E6D40502414919A7DF3A0F5191DA1AAEB009EE79BFEF098C7D97C15A6EC4021318489AA9B01E24991112A99BB73702190DE757750B7EBD4CAE990DF"})";

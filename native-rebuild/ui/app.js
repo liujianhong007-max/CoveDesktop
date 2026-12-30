@@ -807,7 +807,11 @@ function wallpaperAction(button) {
     requestWallpaper(action,{display:button.dataset.wallpaperDisplay || state.wallpaperDisplay});
   }
   else if (action==="pauseFullscreen") requestWallpaper(action,{value:!state.wallpaper.pauseFullscreen});
-  else if (["refresh","import","stopAll","cancel"].includes(action)) requestWallpaper(action);
+  else if(action==="studio"){
+    const display=button.closest(".cv-studio")?.querySelector("[data-cove-screen]")?.value;
+    if(display)requestWallpaper(action,{display,id:button.dataset.coveChoice});
+  }
+  else if (["refresh","import","importFolder","stopAll","cancel"].includes(action)) requestWallpaper(action);
 }
 function request(scope, key, ...values) {
   if ((scope === 'clock' ? state.status : state[`${scope}Status`]) === 'saving') return;

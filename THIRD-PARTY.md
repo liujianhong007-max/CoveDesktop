@@ -53,3 +53,14 @@ Lume 客户端整体按 AGPL-3.0 发布（见 `LICENSE`）。其中包含的第�
 | WebView2 SDK（构建时从 nuget.org 下载） | Microsoft WebView2 SDK 许可 |
 | Visual C++ 运行库（`vendor/taskbar-runtime/`） | Visual C++ 可再分发组件许可，见 `MSVC-RUNTIME-LICENSE.docx` |
 | Microsoft.VCLibs.140.00 与 Microsoft.UI.Xaml.2.8 框架（`vendor/taskbar-runtime/2026.1/*/frameworks/`） | 微软原始签名 AppX，按当前用户补齐任务栏启动依赖；来源和哈希见 `FRAMEWORKS-SOURCES.md`，WinUI 许可见 `WINUI-LICENSE.txt` |
+
+## Cove Desktop / Offline collection
+
+CC0 1.0 photos from Wikimedia Commons, redistributed unchanged. [CC0 dedication](https://creativecommons.org/publicdomain/zero/1.0/)
+
+- alpine.jpg · [Mountains Landscape](https://commons.wikimedia.org/wiki/File:Mountains_Landscape.jpg)
+- lake.jpg · [Lake Mountain Landscape](https://commons.wikimedia.org/wiki/File:Lake_Mountain_Landscape.jpg)
+- glacier.jpg · Brad Caldwell · [MilkyWayGlacierNational](https://commons.wikimedia.org/wiki/File:MilkyWayGlacierNational.jpg)
+- desert.jpg · Frank-2.0 · [Milky Way over Desert](https://commons.wikimedia.org/wiki/File:Milky_Way_over_Desert_-_rework_07-2022_-_Flickr_-_Frank-2.0.jpg)
+
+The other three posters and both silent loops come from the repository's procedural scene renderer in core/wallpaper/cove_scene.h. See tests/unit/cove_scene_test.cpp for the raw BGRA frame exporter.

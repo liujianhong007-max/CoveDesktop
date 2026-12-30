@@ -27,6 +27,7 @@ New-Item -ItemType Directory $cache -Force | Out-Null
 if(Test-Path -LiteralPath $out){throw "Use a fresh package directory"}
 & "$PSScriptRoot/Stage-Cove.ps1" -Destination $stage
 $project="$PSScriptRoot/native-rebuild"
+Copy-Item -LiteralPath "$project/scenes" -Destination "$stage/scenes" -Recurse
 foreach($item in 'today.mjs','upstream.mjs','LICENSE','ORIGIN.md'){
   New-Item -ItemType Directory "$stage/garden" -Force | Out-Null
   Copy-Item -LiteralPath "$project/garden/$item" -Destination "$stage/garden"

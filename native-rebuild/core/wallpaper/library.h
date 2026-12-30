@@ -34,6 +34,8 @@ public:
     LibraryResult Load() noexcept;
     LibraryResult Save() noexcept;
     LibraryResult ImportLocal(const std::string& path, const std::atomic<bool>* cancel = nullptr) noexcept;
+    LibraryResult ImportStudio(const std::string& path,const std::string& key,const std::string& title,
+                               const std::atomic<bool>* cancel) noexcept;
     LibraryResult Remove(const std::string& id) noexcept;
     std::optional<LibraryEntry> Find(const std::string& id) const noexcept;
     LibraryResult ResolvePlayablePath(const std::string& id) const noexcept;

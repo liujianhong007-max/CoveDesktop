@@ -4,9 +4,9 @@
 #include <string_view>
 
 namespace lume::application_settings::routes {
-inline constexpr std::string_view CNB="https://cnb.cool/covedesktop/desktop/-/releases/download/v";
+inline constexpr std::string_view CNB="https://cnb.cool/menghuangongdian/Covedesktop/-/releases/download/v";
 inline constexpr std::string_view GitHub="https://github.com/liujianhong007-max/CoveDesktop/releases/download/v";
-inline constexpr wchar_t CnbFeed[]=L"/covedesktop/desktop/-/git/raw/main/updates.json";
+inline constexpr wchar_t CnbFeed[]=L"/menghuangongdian/Covedesktop/-/git/raw/main/updates.json";
 inline constexpr wchar_t GithubFeed[]=L"/liujianhong007-max/CoveDesktop/main/updates.json";
 
 inline std::string Asset(const std::string& version, bool domestic) {

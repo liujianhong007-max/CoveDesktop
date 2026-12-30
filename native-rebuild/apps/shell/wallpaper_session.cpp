@@ -140,14 +140,15 @@ using lume::text::Utf8;
 std::string Kind(lume::wallpaper::MediaKind value) {
     return value==lume::wallpaper::MediaKind::Video?"video":"image";
 }
-std::string ChooseMedia(HWND owner) {
+std::string ChooseMedia(HWND owner,bool folder) {
     IFileOpenDialog* dialog=nullptr;
     if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return {};
     const COMDLG_FILTERSPEC filters[]={
         {L"壁纸视频和图片",L"*.mp4;*.webm;*.mkv;*.mov;*.avi;*.jpg;*.jpeg;*.png;*.webp;*.bmp"}
     };
-    dialog->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM|FOS_DONTADDTORECENT);
-    dialog->SetFileTypes(1,filters);dialog->SetTitle(L"导入本地壁纸");
+    dialog->SetOptions((folder?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST)|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM|FOS_DONTADDTORECENT);
+    if(!folder)dialog->SetFileTypes(1,filters);
+    dialog->SetTitle(folder?L"导入文件夹中前 32 个壁纸文件（不含子目录）":L"导入本地壁纸");
     std::string result;
     if(SUCCEEDED(dialog->Show(owner))) {
         IShellItem* item=nullptr;
@@ -1231,12 +1232,34 @@ struct WallpaperSession::Impl {
             });
         });
     }
-    void ImportFiles(std::vector<std::string> imported,std::uint64_t requestCancellation) {
+    void Studio(const ui::WallpaperPageCommand& command,std::uint64_t requestCancellation) {
+        // Only packaged assets are accepted. The webview never supplies a path or URL.
+        static const std::map<std::string,std::string> names{
+            {"alpine","远山"},{"lake","镜湖"},{"glacier","冰川银河"},{"desert","沙海星河"},
+            {"tide","潮汐时刻"},{"aurora","极光海湾"},{"pulse","流萤频谱"},
+            {"sunset","晴日海岸"},{"lights","极夜光幕"}};
+        const auto found=names.find(command.id);
+        if(found==names.end()){error="WALLPAPER_IMPORT_PATH";Publish();return;}
+        if(!writable||networkBusy){error="WALLPAPER_BUSY";Publish();return;}
+        if(std::none_of(displays.begin(),displays.end(),[&](const auto& d){return d.id==command.display;})){
+            error="WALLPAPER_DISPLAY_MISSING";Publish();return;
+        }
+        std::wstring exe(32768,L'\0');
+        const auto len=GetModuleFileNameW(nullptr,exe.data(),static_cast<DWORD>(exe.size()));
+        if(!len||len>=exe.size()){error="WALLPAPER_IMPORT_PATH";Publish();return;}
+        exe.resize(len);
+        auto root=fs::path(exe).parent_path();
+        const auto file=command.id=="sunset"?root/"scenes/tide.mp4":command.id=="lights"?root/"scenes/aurora.mp4":
+            root/"ui/assets/cove"/(command.id+".jpg");
+        ImportFiles({file.u8string()},requestCancellation,command.id,found->second,command.display);
+    }
+    void ImportFiles(std::vector<std::string> imported,std::uint64_t requestCancellation,
+                     std::string key={},std::string title={},std::uint64_t screen=0,bool folder=false) {
         if (imported.empty()) return;
         if (networkBusy) { error="WALLPAPER_BUSY"; Publish(); return; }
         if (network.joinable()) network.join();
         networkBusy=true; cancel=false; error.clear(); Publish();
-        network=std::thread([this,imported=std::move(imported),requestCancellation] {
+        network=std::thread([this,imported=std::move(imported),requestCancellation,key,title,screen,folder]() mutable {
             lume::wallpaper::Library isolated(options.root);
             std::string failure;
             const auto remember=[&](const std::string& value){if(failure.empty())failure=value;};
@@ -1250,6 +1273,22 @@ struct WallpaperSession::Impl {
                 const auto loaded=isolated.Load();
                 if (!loaded.ok) remember(loaded.error);
                 std::set<std::wstring,ImportPathLess> seen;
+                if(folder && !imported.empty()){
+                    try {
+                        const auto directory=fs::u8path(imported.front());imported.clear();
+                        for(const auto& f:fs::directory_iterator(directory,fs::directory_options::skip_permission_denied)){
+                            if(cancelled())break;
+                            const auto attr=GetFileAttributesW(f.path().c_str());
+                            if(attr==INVALID_FILE_ATTRIBUTES || (attr&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM)))continue;
+                            auto ext=f.path().extension().wstring();
+                            for(auto& c:ext)if(c>=L'A'&&c<=L'Z')c+=32;
+                            static const std::set<std::wstring> supported{L".jpg",L".jpeg",L".png",L".webp",L".bmp",L".mp4",L".mkv",L".mov",L".avi",L".webm"};
+                            if(supported.count(ext))imported.push_back(f.path().u8string());
+                            if(imported.size()>MaxImportFiles)break;
+                        }
+                        if(imported.empty())remember("WALLPAPER_IMPORT_FORMAT");
+                    } catch(...){imported.clear();remember("WALLPAPER_IMPORT_PATH");}
+                }
                 std::size_t importedCount=0;
                 for (const auto& path:imported) {
                     if (!loaded.ok||cancelled()) break;
@@ -1262,7 +1301,7 @@ struct WallpaperSession::Impl {
                         if(!seen.insert(source.native()).second)continue;
                         if(importedCount>=MaxImportFiles){remember("WALLPAPER_IMPORT_LIMIT");break;}
                         if(cancelled())break;
-                        const auto result=isolated.ImportLocal(source.u8string(),&cancel);
+                        const auto result=isolated.ImportStudio(source.u8string(),key,title,&cancel);
                         if(result.ok)++importedCount;
                         else {
                             remember(result.error);
@@ -1271,7 +1310,7 @@ struct WallpaperSession::Impl {
                     }catch(const std::exception&){remember("WALLPAPER_IMPORT_PATH");}
                 }
             }
-            Complete([this,failure=std::move(failure)] {
+            Complete([this,failure=std::move(failure),screen,key,requestCancellation] {
                 if (network.joinable()) network.join();
                 networkBusy=false;
                 const auto refreshed=library.Load();
@@ -1280,7 +1319,10 @@ struct WallpaperSession::Impl {
                     catalogDirty=true;
                     libraryDirty=true;
                 }
-                Publish();
+                if(screen&&!stopping&&requestCancellation==operationCancellation&&error.empty()){
+                    SupersedePendingApply({screen});
+                    ApplyOnDisplays("custom-cove-"+key,{screen});
+                }else Publish();
             });
         });
     }
@@ -1307,9 +1349,10 @@ struct WallpaperSession::Impl {
         case Action::Stats:case Action::EndStats:break;
         case Action::Cancel:downloadQueue.clear();pendingApplyTargets.clear();Publish();break;
         case Action::CancelDownload:CancelDownload(command.id);break;
-        case Action::Import: {
-            if(imported.empty())break;
-            ImportFiles({imported},requestCancellation);
+        case Action::Studio:Studio(command,requestCancellation);break;
+        case Action::ImportFolder:case Action::Import: {
+            if(imported.empty()){Publish();break;}
+            ImportFiles({imported},requestCancellation,{},{},0,command.action==Action::ImportFolder);
             break;
         }
         case Action::Preview: {
@@ -1868,7 +1911,10 @@ void WallpaperSession::HandlePage(const ui::WallpaperPageCommand& command,HWND o
         return;
     }
     std::string path;
-    if(command.action==Action::Import){if(impl_->options.verification)return;path=ChooseMedia(owner);if(path.empty())return;}
+    if(command.action==Action::Import||command.action==Action::ImportFolder){
+        if(impl_->options.verification)return;
+        path=ChooseMedia(owner,command.action==Action::ImportFolder);
+    }
     const auto requestCancellation=impl_->operationCancellation.load();
     impl_->Enqueue([self=impl_.get(),command,path=std::move(path),requestCancellation]{
         self->Command(command,path,requestCancellation);

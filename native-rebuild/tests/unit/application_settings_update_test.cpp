@@ -43,9 +43,9 @@ int main() {
           "valid native metadata exposes a verified download descriptor");
     auto mirror=valid;
     mirror.replace(mirror.find("https://"),std::string("https://github.com/liujianhong007-max/CoveDesktop/releases/download/").size(),
-        "https://cnb.cool/covedesktop/desktop/-/releases/download/");
+        "https://cnb.cool/menghuangongdian/Covedesktop/-/releases/download/");
     Check(EvaluateManifest(mirror,"1.0.7").update.status=="available","CNB mirror allowed for exact project");
-    mirror.replace(mirror.find("covedesktop"),11,"other-owner");
+    mirror.replace(mirror.find("Covedesktop"),11,"other-owner");
     Check(EvaluateManifest(mirror,"1.0.7").update.status=="error","unrelated CNB projects blocked");
     auto mismatch=valid;
     mismatch.replace(mismatch.find("1.1.7"),5,"1.2.0");

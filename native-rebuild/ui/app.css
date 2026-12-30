@@ -1712,3 +1712,31 @@ body:has(.cove-home) #titlebar :is(.lume-titlebar__button,.lume-titlebar__login)
   .cove-home .HomeHoverOverlay{width:calc(var(--hero-span) - 16px)}
   .cove-home .HomeModuleTabs .module-tab{min-width:0;padding-inline:12px}
 }
+
+.cv-studio{width:100%;min-width:0;color:inherit}
+.cv-studio :is(header,footer){display:flex;align-items:center;gap:16px;justify-content:space-between}
+.cv-studio strong{font-size:19px;letter-spacing:-.4px}
+.cv-studio header label{font-size:13px;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.cv-studio select,.cv-studio footer button,.cv-picks>label{font:inherit;font-size:13px;color:inherit;border:0;border-radius:10px;background:rgba(128,143,173,.13);padding:7px 12px;cursor:pointer}
+.cv-studio select{max-width:200px}.cv-studio option{background:Canvas;color:CanvasText}
+.cv-studio footer{margin-top:24px;border-top:1px solid #8792a528;padding-top:19px}
+.cv-studio footer button{color:#0876df;background:#2288f21c;font-weight:600}
+.cv-gallery{margin-top:14px;display:grid;grid-template-columns:30% minmax(0,1fr);gap:18px}
+.cv-picks{display:flex;align-items:center;flex-wrap:wrap;gap:6px;position:relative}
+.cv-picks>input{position:absolute;opacity:0;pointer-events:none;width:1px}
+.cv-picks>input:checked+label{background:#087cf0;color:#fff}
+.cv-picks>input:focus-visible+label,.cv-scene:focus-visible{outline:3px solid #76b7ff;outline-offset:2px}
+.cv-list{order:5;display:none;gap:12px;width:100%;margin-top:6px}
+.cv-picks>input:checked+label+.cv-list{display:flex}
+.cv-scene{flex:1;min-width:0;position:relative;overflow:hidden;isolation:isolate;border-radius:16px;color:white;text-align:left;background:#243453;height:clamp(142px,12vw,225px);border:0;padding:0;cursor:pointer}
+.cv-scene.cv-today{height:100%;min-height:182px;border-radius:20px}
+.cv-scene img,.cv-scene:before{position:absolute;inset:0;object-fit:cover;width:100%;height:100%;z-index:-2;transition:transform .4s}
+.cv-scene:before{content:"";z-index:-1;background:linear-gradient(transparent 30%,#03091b18 45%,#03091bc9)}
+.cv-scene:hover img{transform:scale(1.055)}
+.cv-scene-name,.cv-kicker,.cv-apply{position:absolute;left:14px;bottom:13px;font:600 15px/1.3 "Segoe UI","Microsoft YaHei",sans-serif}
+.cv-today .cv-scene-name{font-size:22px;left:18px;bottom:18px}
+.cv-scene-name small{display:block;font-size:11px;font-weight:400;opacity:.88;margin-top:4px}
+.cv-kicker,.cv-apply{font-size:12px;top:12px;bottom:auto;padding:5px 10px;background:#18264159;backdrop-filter:blur(16px);border:1px solid #ffffff40;border-radius:20px}
+.cv-apply{right:10px;left:auto;padding:3px 7px;font-size:15px}
+@media(max-width:990px){.cv-gallery{grid-template-columns:1fr}.cv-scene.cv-today{height:150px;min-height:0}.cv-list{overflow-x:auto}.cv-list .cv-scene{min-width:145px}}
+@media(prefers-reduced-motion:reduce){.cv-scene img{transition:none}}

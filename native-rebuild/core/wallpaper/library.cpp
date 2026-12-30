@@ -279,6 +279,10 @@ LibraryResult Library::Save() noexcept {
 }
 
 LibraryResult Library::ImportLocal(const std::string& value, const std::atomic<bool>* cancel) noexcept {
+    return ImportStudio(value,{},{},cancel);
+}
+LibraryResult Library::ImportStudio(const std::string& value,const std::string& key,const std::string& title,
+                                   const std::atomic<bool>* cancel) noexcept {
     fs::path copied;
     try {
         const auto cancelled = [&] { return cancel && cancel->load(); };
@@ -294,8 +298,14 @@ LibraryResult Library::ImportLocal(const std::string& value, const std::atomic<b
         const auto ext = MediaExtension(item);
         if (ext.empty()) return Error("WALLPAPER_IMPORT_FORMAT");
         item.mediaUrl.clear();
-        item.id = "custom-" + Unique();
-        item.title = source.stem().u8string();
+        item.id = key.empty() ? "custom-" + Unique() : "custom-cove-" + key;
+        if (!IsSafeWallpaperId(item.id)) return Error("WALLPAPER_IMPORT_PATH");
+        if (!key.empty()) {
+            const auto existing=Find(item.id);
+            if(existing)return existing->imported && fs::is_regular_file(fs::u8path(existing->localPath))
+                ? LibraryResult{true,item.id,existing->localPath,{}} : Error("WALLPAPER_IMPORT_MISSING");
+        }
+        item.title = title.empty() ? source.stem().u8string() : title;
         if (item.title.empty() || item.title.size() > 512) return Error("WALLPAPER_IMPORT_TITLE");
         item.sizeBytes = size;
         item.kind = ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".m4v" ||
@@ -304,6 +314,7 @@ LibraryResult Library::ImportLocal(const std::string& value, const std::atomic<b
         const auto media = fs::u8path(root_) / "media";
         fs::create_directories(media);
         copied = media / fs::u8path(item.id + ext);
+        if(fs::exists(copied))return Error("WALLPAPER_IMPORT_COPY");
         bool copiedOk = true;
         {
             std::ifstream input(source, std::ios::binary);

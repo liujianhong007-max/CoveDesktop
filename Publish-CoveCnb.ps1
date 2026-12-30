@@ -6,7 +6,7 @@ param(
     [switch]$CheckOnly
 )
 $ErrorActionPreference='Stop'
-$repo='covedesktop/desktop'
+$repo='menghuangongdian/Covedesktop'
 $file=Get-Item -LiteralPath $Installer
 $version=$file.VersionInfo.FileVersion.Trim()
 if($version -notmatch '^\d+\.\d+\.\d+\.\d+$' -or $file.Name -cne "CoveDesktop-$version-x64-Full-Setup.exe"){throw 'Invalid installer'}

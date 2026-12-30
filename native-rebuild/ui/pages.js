@@ -1,3 +1,4 @@
+import {studio} from './studio.js';
 import {scenePicker,widgetSample,desktopPicker} from "./widget-scenes.js";
 import { escapeHTML as h, back, toggle } from "./dom.js";
 import { modules, widgets, localizedItem } from "./catalog.js";
@@ -308,7 +309,7 @@ function wallpaperGrid(state,collection) {
       state.wallpaper.catalogStatus==="failed" ? t("在线图库加载失败，请重试","Could not load the online library. Please try again.") :
       state.wallpaper.catalogStatus==="idle" ? t("正在准备在线壁纸…","Preparing online wallpapers…") : t("暂无在线壁纸","No online wallpapers");
   }
-  return transfers + importCard + items.map((item,index)=>wallpaperCard(item,source,index<8)).join("") +
+  return transfers + (importCard?studio(state,wallpaperBusy(state)):"") + importCard + items.map((item,index)=>wallpaperCard(item,source,index<8)).join("") +
     (empty?`<div class="empty${importCard?" wallpaper-library-empty":""}" role="status">${empty}</div>`:"");
 }
 function wallpaperLibraryFooter(state,collection) {

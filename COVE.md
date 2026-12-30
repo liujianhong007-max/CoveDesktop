@@ -1,6 +1,12 @@
-# 泊岸桌面 · 社区版 30
+# 泊岸桌面 · 社区版 31
 
-Windows x64 · 文件版本 1.1.7.30。以 Lume 1.1.7 的客户端为基础，继续接入 [1.2.0 公开模块](https://github.com/HloongDev/Lumedesktop/tree/64fbd6e75cc72e2743634f7e0386c743861858e6/native-rebuild)。泊岸保留独立的程序名、配置目录和微信收起规则。
+Windows x64 · 文件版本 1.1.7.31。以 Lume 1.1.7 的客户端为基础，继续接入 [1.2.0 公开模块](https://github.com/HloongDev/Lumedesktop/tree/64fbd6e75cc72e2743634f7e0386c743861858e6/native-rebuild)。泊岸保留独立的程序名、配置目录和微信收起规则。
+
+## 31 版 · 泊岸精选与双线发布
+
+在「我的壁纸」首屏选择显示器，点击卡片即可添加并应用。今日推荐按本地日期轮换，不会覆盖当前桌面。实时场景跟随鼠标，潮汐展示日夜变化，流萤读取默认输出设备音量峰值，不录音。风景摄影与无声视频可离线使用。导入文件夹时复制当前层的前 32 个有效图片或视频，跳过隐藏文件和链接。
+
+腾讯 CNB 主仓库为 [Covedesktop](https://cnb.cool/menghuangongdian/Covedesktop)，GitHub 为备用。28 和 29 版通过 GitHub 获取首次双线路更新。
 
 ## 30 版 · 双线路更新
 
