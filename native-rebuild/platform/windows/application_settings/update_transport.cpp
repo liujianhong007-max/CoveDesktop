@@ -1,3 +1,4 @@
+#include "core/application_settings/update_routes.h"
 #include "platform/windows/application_settings/application_settings_ports.h"
 #include <windows.h>
 #include <winhttp.h>
@@ -101,19 +102,23 @@ public:
     ManifestResponse Fetch(const Cancellation& cancellation) override {
         if (cancellation.cancelled) return {{}, "update-cancelled"};
         if (verification_) return {{}, "update-verification"};
+        return routes::TryBoth(cancellation,[&](bool domestic) { return FetchFrom(domestic, cancellation); });
+    }
+private:
+    ManifestResponse FetchFrom(bool domestic, const Cancellation& cancellation) {
         try {
-            const auto deadline = Clock::now() + std::chrono::seconds(15);
-            InternetHandle session(WinHttpOpen(L"CoveDesktop/1.1.7.29", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            const auto deadline = Clock::now() + std::chrono::seconds(domestic ? 6 : 9);
+            InternetHandle session(WinHttpOpen(L"CoveDesktop/1.1.7.30", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
             if (!session.value || !WinHttpSetTimeouts(session.value, 5000, 5000, 5000, 5000))
                 return {{}, "update-network"};
-            // No caller-supplied URLs and no redirects, even to other official hosts.
-            InternetHandle connection(WinHttpConnect(session.value, L"raw.githubusercontent.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
+            // Only built-in HTTPS origins. Every response must verify against the same key.
+            InternetHandle connection(WinHttpConnect(session.value, domestic ? L"cnb.cool" : L"raw.githubusercontent.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
             if (!connection.value) return {{}, "update-network"};
-            Request request(WinHttpOpenRequest(connection.value, L"GET", L"/liujianhong007-max/CoveDesktop/main/updates.json", nullptr,
+            Request request(WinHttpOpenRequest(connection.value, L"GET", domestic ? routes::CnbFeed : routes::GithubFeed, nullptr,
                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
             if (!request.Attach()) return {{}, "update-network"};
-            // GitHub releases redirect to a short-lived HTTPS asset URL. The size
+            // Release servers may redirect to a short-lived HTTPS asset URL. The size
             // and SHA256 are pinned in the signed payload and rechecked at launch.
             DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
             DWORD disabled = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
@@ -157,7 +162,7 @@ public:
             if (cancellation.cancelled) return {{}, "update-cancelled"};
             if (hasLength && expected != body.size()) return {{}, "update-response"};
             auto payload=VerifiedUpdatePayload(body);
-            if(payload.empty())return {{}, "update-manifest"};
+            if(payload.empty() || EvaluateManifest(payload).update.status=="error")return {{}, "update-manifest"};
             return {std::move(payload), {}};
         } catch (...) { return {{}, "update-network"}; }
     }
@@ -234,6 +239,16 @@ public:
         if (release.update.status != "available" || !release.error.empty() ||
             !IsOfficialUpdateUrl(release.installer.url) || release.installer.sha256.size() != 64 ||
             release.installer.size < 2 || release.installer.size > 1073741824) return {{}, "update-manifest"};
+        const auto& version=release.update.version;
+        if (release.installer.url!=routes::Asset(version,true) && release.installer.url!=routes::Asset(version,false))
+            return {{}, "update-manifest"};
+        return routes::TryBoth(cancel,[&](bool domestic) {
+            return DownloadFrom(routes::Asset(version,domestic),release,cancel,progress);
+        });
+    }
+private:
+    PreparedUpdate DownloadFrom(const std::string& source, const ManifestResult& release,
+                                const Cancellation& cancel, const std::function<void(int)>& progress) {
         try {
             if (directory_.empty()) {
                 wchar_t temporary[32768]{};
@@ -251,27 +266,28 @@ public:
             NativeFile file;
             file.value = CreateFileW(partial.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (file.value == INVALID_HANDLE_VALUE) return {{}, "update-cache"};
-            std::wstring url(release.installer.url.begin(), release.installer.url.end());
+            std::wstring url(source.begin(), source.end());
             URL_COMPONENTS parts{}; parts.dwStructSize = sizeof(parts);
             parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = static_cast<DWORD>(-1);
             if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) return {{}, "update-manifest"};
             const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
             std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
             if (parts.dwExtraInfoLength) path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
-            InternetHandle session(WinHttpOpen(L"CoveDesktopUpdate/1.1.7.29", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            InternetHandle session(WinHttpOpen(L"CoveDesktopUpdate/1.1.7.30", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
             if (!session.value || !WinHttpSetTimeouts(session.value, 5000, 10000, 15000, 15000)) return {{}, "update-network"};
             InternetHandle connection(WinHttpConnect(session.value, host.c_str(), parts.nPort, 0));
             if (!connection.value) return {{}, "update-network"};
             Request request(WinHttpOpenRequest(connection.value, L"GET", path.c_str(), nullptr,
                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
-            // GitHub releases redirect to a short-lived HTTPS asset URL. The size
+            // Release servers may redirect to a short-lived HTTPS asset URL. The size
             // and SHA256 are pinned in the signed payload and rechecked at launch.
             DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
             DWORD disabled = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
             if (!request.Attach() || !WinHttpSetOption(request.Get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects)) ||
                 !WinHttpSetOption(request.Get(), WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled))) return {{}, "update-network"};
             const auto deadline = Clock::now() + std::chrono::minutes(10);
+            if(progress) progress(0);
             request.Begin();
             if (!request.Await(WinHttpSendRequest(request.Get(), L"Accept-Encoding: identity\r\n", static_cast<DWORD>(-1),
                 WINHTTP_NO_REQUEST_DATA, 0, 0, reinterpret_cast<DWORD_PTR>(&request)),
@@ -298,7 +314,7 @@ public:
                 if (!WriteFile(file.value, request.buffer.data(), bytes, &written, nullptr) || written != bytes ||
                     !hash.Add(request.buffer.data(), bytes)) return {{}, "update-cache"};
                 received += bytes;
-                const int percent = static_cast<int>(received * 100 / release.installer.size);
+                const int percent = static_cast<int>(received * 99 / release.installer.size);
                 if (percent != reported && progress) { reported = percent; progress(percent); }
             }
             auto expected = release.installer.sha256;
@@ -312,6 +328,7 @@ public:
             prepared_ = directory_ / L"CoveSetup.exe";
             if (!MoveFileExW(partial.c_str(), prepared_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
                 return {{}, "update-cache"};
+            if(progress) progress(100);
             return {prepared_.wstring(), {}};
         } catch (...) { return {{}, "update-cache"}; }
     }

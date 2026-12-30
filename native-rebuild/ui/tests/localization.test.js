@@ -136,7 +136,7 @@ test("English navigation, search and wallpaper type controls keep their original
   const chinese = pages.toolbar("wallpaperLocal", "我的壁纸");
   setLanguage("en");
   const html = pages.toolbar("wallpaperLocal", "我的壁纸");
-  for (const label of ["Home", "My wallpapers", "Official wallpapers", "Desktop styles",
+  for (const label of ["Home", "My wallpapers", "Online wallpapers", "Desktop styles",
     "All wallpapers", "Dynamic wallpapers", "Static wallpapers", "Clear search"]) assert.ok(html.includes(label), label);
   assert.match(html, /placeholder="Search wallpapers, desktop styles, and mods"/);
   assert.match(html, /value="我的壁纸"/);
@@ -330,8 +330,8 @@ test("empty, unavailable and static wallpaper surfaces translate only their owne
   const state = initialState();
   state.view = "wallpaperOfficial";
   for (const [status, expected] of [
-    ["idle", "Preparing official wallpapers"], ["failed", "Could not load the official library"],
-    ["ready", "No official wallpapers"],
+    ["idle", "Preparing online wallpapers"], ["failed", "Could not load the online library"],
+    ["ready", "No online wallpapers"],
   ]) {
     state.wallpaper.catalogStatus = status;
     assert.ok(pages.library(state).includes(expected), status);
@@ -427,15 +427,15 @@ test("carousel partial updates retain original titles, IDs and query isolation",
 
 test("wallpaper error mappings preserve every Chinese message and resolve English at call time", () => {
   const cases = [
-    [["WALLPAPER_CATALOG_OFFLINE"], "暂时无法更新官方目录，正在显示已缓存的壁纸", "Cannot update the official catalog. Showing cached wallpapers."],
-    [["WALLPAPER_CATALOG_CACHE_SAVE"], "官方目录已更新，但本地缓存保存失败", "The official catalog was updated, but its local cache could not be saved."],
+    [["WALLPAPER_CATALOG_OFFLINE"], "暂时无法更新在线图库，正在显示已缓存的壁纸", "Cannot update the online catalog. Showing cached wallpapers."],
+    [["WALLPAPER_CATALOG_CACHE_SAVE"], "在线图库已更新，但本地缓存保存失败", "The online catalog was updated, but its local cache could not be saved."],
     [["WALLPAPER_PLAYER_EXITED"], "壁纸播放器意外退出，请点击“应用”重试", 'The wallpaper player exited unexpectedly. Click "Apply" to try again.'],
-    [["WALLPAPER_RUNTIME_FAILED"], "壁纸服务异常，请重新启动 Lume", "The wallpaper service failed. Restart Lume."],
+    [["WALLPAPER_RUNTIME_FAILED"], "壁纸服务异常，请重新启动 泊岸", "The wallpaper service failed. Restart Cove."],
     [["WALLPAPER_BUSY", "busy"], "正在处理壁纸，请稍候", "Processing wallpaper. Please wait."],
     [["WALLPAPER_SAVE_FAILED", "save"], "壁纸设置保存失败，请重试", "Could not save wallpaper settings. Please try again."],
     [["WALLPAPER_FAVORITES_LOAD"], "本地喜欢记录读取失败，请重试", "Could not load local likes. Please try again."],
     [["WALLPAPER_FAVORITES_SAVE"], "本地喜欢记录保存失败，请重试", "Could not save local likes. Please try again."],
-    [["WALLPAPER_CATALOG_CONFLICT"], "官方壁纸信息已更改，请刷新目录后重试", "Official wallpaper information has changed. Refresh the catalog and try again."],
+    [["WALLPAPER_CATALOG_CONFLICT"], "在线壁纸信息已更改，请刷新目录后重试", "Online wallpaper information has changed. Refresh the catalog and try again."],
     [["WALLPAPER_MEDIA_IN_USE"], "这张壁纸正在使用，请先停止壁纸和预览", "This wallpaper is in use. Stop wallpaper playback and its preview first."],
     [["WALLPAPER_FILE_BUSY"], "壁纸文件正在使用，请停止播放后重试", "The wallpaper file is in use. Stop playback and try again."],
     [["WALLPAPER_DISPLAY_MISSING"], "所选显示器已断开，请重新选择显示器", "The selected display was disconnected. Select a display again."],
@@ -456,10 +456,10 @@ test("wallpaper error mappings preserve every Chinese message and resolve Englis
     [["load"], "壁纸库读取失败，请重试", "Could not load the wallpaper library. Please try again."],
     [["import", "WALLPAPER_IMPORT_FAILED"], "导入失败，请检查文件后重试", "Import failed. Check the file and try again."],
     [["cancelled"], "下载已取消", "Download cancelled."],
-    [["WALLPAPER_HTTP_503"], "官方壁纸暂时无法访问，请稍后重试", "Official wallpapers are temporarily unavailable. Please try again later."],
+    [["WALLPAPER_HTTP_503"], "在线壁纸暂时无法访问，请稍后重试", "Online wallpapers are temporarily unavailable. Please try again later."],
     [["WALLPAPER_PROTECTION_FAILED", "WALLPAPER_PROTECTED_FILE_READ"], "壁纸文件读取失败，请重新下载", "Could not read the wallpaper file. Download it again."],
     [["WALLPAPER_LIBRARY_WRITE"], "壁纸库操作失败，请重试", "Wallpaper library operation failed. Please try again."],
-    [["WALLPAPER_CATALOG_FAILED", "WALLPAPER_DOWNLOAD_FAILED", "WALLPAPER_CONTENT_FAILED"], "官方壁纸读取失败，请刷新后重试", "Could not load official wallpapers. Refresh and try again."],
+    [["WALLPAPER_CATALOG_FAILED", "WALLPAPER_DOWNLOAD_FAILED", "WALLPAPER_CONTENT_FAILED"], "在线壁纸读取失败，请刷新后重试", "Could not load online wallpapers. Refresh and try again."],
     [["MPV_FAILED"], "壁纸播放失败，请重新应用壁纸", "Wallpaper playback failed. Apply the wallpaper again."],
   ];
   for (const language of ["zh-CN", "en", "zh-CN"]) {

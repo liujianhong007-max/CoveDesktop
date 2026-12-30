@@ -157,7 +157,7 @@ std::vector<std::wstring> detail::OrganizerIconPathsForViewport(const organizer:
 }
 struct OrganizerSession::Impl {
     struct Entry {
-        Entry(Impl& owner,std::string id):owner(owner),id(std::move(id)),window(owner.instance,L"Lume 图标收纳",Limits,Shelf(WidgetWindowPorts{
+        Entry(Impl& owner,std::string id):owner(owner),id(std::move(id)),window(owner.instance,L"泊岸 图标收纳",Limits,Shelf(WidgetWindowPorts{
             [this](WidgetCanvas& canvas,float w,float h){
                 if(const auto* c=Collection()){
                     view.face=canvas.Layout();

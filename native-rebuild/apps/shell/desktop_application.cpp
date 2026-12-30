@@ -661,7 +661,7 @@ struct DesktopApplication::State {
             if(const auto report=ParseDiagnosticReportCommand(message)) {
                 if(report->action=="open-logs")OpenLogFolder();
                 else if(report->action=="open-help")
-                    ShellExecuteW(window.Handle(),L"open",L"https://www.lumedesktop.com/bugs.html",nullptr,nullptr,SW_SHOWNORMAL);
+                    ShellExecuteW(window.Handle(),L"open",L"https://github.com/liujianhong007-max/CoveDesktop/issues",nullptr,nullptr,SW_SHOWNORMAL);
                 else if(report->action=="copy")StartDiagnosticJob(DiagnosticJob::Copy,report->note);
                 else if(report->action=="self-check")StartDiagnosticJob(DiagnosticJob::Check,{});
                 else StartDiagnosticJob(DiagnosticJob::Report,report->note);
@@ -1214,7 +1214,7 @@ struct DesktopApplication::State {
         if(signature.empty()||!diagnosticTray||options.verification||exiting)return;
         std::string titles;
         for(const auto& check:checks)if(check.status==CheckStatus::Problem)titles+=(titles.empty()?"":"、")+check.title;
-        diagnosticTray->ShowNotice(L"Lume 自检发现问题",Wide("“"+titles+"”可能无法正常工作。点击查看原因和解决办法。"));
+        diagnosticTray->ShowNotice(L"泊岸 自检发现问题",Wide("“"+titles+"”可能无法正常工作。点击查看原因和解决办法。"));
     }
     void DrainReport() {
         const auto result=diagnosticJobs.Drain();
@@ -1743,7 +1743,7 @@ int RunDesktopApplication(HINSTANCE instance){
         lume::platform::windows::diag::Initialize(std::filesystem::u8path(dataRoot)/L"Diagnostics");
     lume::platform::windows::diag::InstallCrashHandler();
     if(!dataMoveError.empty())lume::platform::windows::diag::Log("app","data directory: "+dataMoveError);
-    lume::platform::windows::diag::Log("app",std::string("Lume ")+lume::application_settings::CurrentVersion+" started"+
+    lume::platform::windows::diag::Log("app",std::string("Cove ")+lume::application_settings::CurrentVersion+" started"+
         (launch.kind==lume::platform::windows::ShellLaunchKind::TrayOnly?" at sign-in (tray only)":"")+", pid "+std::to_string(GetCurrentProcessId()));
     // The environment once per run, off the startup path.
     std::thread([]{

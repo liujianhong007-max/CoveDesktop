@@ -1,3 +1,4 @@
+#include "core/application_settings/update_routes.h"
 #include "core/application_settings/application_settings.h"
 #include "core/application_settings/json_codec.h"
 #include <algorithm>
@@ -30,18 +31,17 @@ std::optional<int> CompareVersions(std::string_view left, std::string_view right
     if (!a || !b) return {};
     return *a == *b ? 0 : *a < *b ? -1 : 1;
 }
-namespace {
-constexpr std::string_view Releases="https://github.com/liujianhong007-max/CoveDesktop/releases/download/v";
-std::string ReleaseUrl(const std::string& version) {
-    return std::string(Releases)+version+"/CoveDesktop-"+version+"-x64-Full-Setup.exe";
-}
-}
 bool IsOfficialUpdateUrl(std::string_view url) noexcept {
-    if(url.size()>256||url.substr(0,Releases.size())!=Releases)return false;
-    const auto next=url.find('/',Releases.size());
-    if(next==url.npos)return false;
-    const auto version=url.substr(Releases.size(),next-Releases.size());
-    return Version(version)&&url==ReleaseUrl(std::string(version));
+    if(url.size()>256)return false;
+    for(bool domestic : {true,false}) {
+        const auto base=domestic ? routes::CNB : routes::GitHub;
+        if(url.substr(0,base.size())!=base)continue;
+        const auto end=url.find('/',base.size());
+        if(end==url.npos)return false;
+        const auto version=url.substr(base.size(),end-base.size());
+        return Version(version)&&url==routes::Asset(std::string(version),domestic);
+    }
+    return false;
 }
 ManifestResult EvaluateManifest(std::string_view body, std::string_view current) noexcept {
     try {
@@ -56,7 +56,7 @@ ManifestResult EvaluateManifest(std::string_view body, std::string_view current)
         const auto url = json.at("downloadUrl").get<std::string>();
         const auto checksum = json.at("sha256").get<std::string>();
         const auto pathname = url.substr(0, url.find('?'));
-        if (!IsOfficialUpdateUrl(url) || url!=ReleaseUrl(version) || pathname.size() < 4 || pathname.substr(pathname.size() - 4) != ".exe" ||
+        if (!IsOfficialUpdateUrl(url) || (url!=routes::Asset(version,true) && url!=routes::Asset(version,false)) || pathname.size() < 4 || pathname.substr(pathname.size() - 4) != ".exe" ||
             checksum.size() != 64 || !std::all_of(checksum.begin(), checksum.end(), [](char c) {
                 return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
             })) return {{"error", version, 0}, "update-manifest"};

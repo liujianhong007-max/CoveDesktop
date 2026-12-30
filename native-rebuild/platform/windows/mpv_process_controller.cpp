@@ -950,7 +950,7 @@ struct MpvProcessController::Impl {
         }
         player.streamPlugin = std::filesystem::is_regular_file(plugin, pluginError);
         std::vector<std::wstring> arguments = {
-            L"--no-config", L"--no-terminal", L"--title=Lume Wallpaper",
+            L"--no-config", L"--no-terminal", L"--title=Cove Wallpaper",
             L"--audio=no", L"--volume=0", L"--mute=yes", L"--msg-level=all=warn",
             L"--loop-file=inf", L"--keep-open=yes", L"--image-display-duration=inf",
             // Playback reads only local files or the local media bridge. Keep

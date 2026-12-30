@@ -1,4 +1,4 @@
-import {LUME_LOGO} from "./account.js";
+import {COVE_LOGO} from "./account.js";
 import {localizeChinese} from './localization.js';
 
 const copy = {
@@ -71,7 +71,7 @@ export function createLumeModalController(document, {
   dialog.innerHTML = `
     <div class="lume-modal__surface">
       <div class="lume-modal__header">
-        <div class="lume-modal__brand">${LUME_LOGO}<span>泊岸桌面</span></div>
+        <div class="lume-modal__brand">${COVE_LOGO}<span>泊岸桌面</span></div>
         <button type="button" class="lume-modal__close" data-lume-modal-close><span aria-hidden="true">&#xE8BB;</span></button>
       </div>
       <h2 class="lume-modal__title" data-lume-modal-title></h2>

@@ -312,7 +312,7 @@ bool StatusStrip::Show(HINSTANCE instance, RECT work, Activate activate) {
         wc.hCursor=LoadCursorW(nullptr,IDC_HAND);
         if (!RegisterClassExW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return false;
         if (!CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_LAYERED,ClassName,
-            L"Lume",WS_POPUP,work.right-1,work.top,1,1,nullptr,nullptr,instance,self.get())) return false;
+            L"Cove",WS_POPUP,work.right-1,work.top,1,1,nullptr,nullptr,instance,self.get())) return false;
         if (!window_layer::Register(self->window,window_layer::Kind::Desktop)) {
             DestroyWindow(self->window);
             return false;

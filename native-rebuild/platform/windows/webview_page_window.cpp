@@ -744,7 +744,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         if (FAILED(hr)) { Fail(L"无法监听页面加载", hr); return; } completedRegistered = true;
         Layout(); controller->put_IsVisible(TRUE);
         hr = view->Navigate(kPageUrl);
-        if (FAILED(hr)) Fail(L"无法打开 Lume 页面", hr);
+        if (FAILED(hr)) Fail(L"无法打开 泊岸 页面", hr);
     }
     void Initialize() {
         const auto directory = ExecutableDirectory();
@@ -769,7 +769,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
                 <<" damaged="<<integrity.damaged<<'\n';
             const auto description=L"界面文件损坏或缺失："+integrity.failedFile;
             Fail(description.c_str(),HRESULT_FROM_WIN32(ERROR_CRC),
-                L"自动恢复未完成，请使用同版本或更新的 Lume 安装包覆盖安装。账户、设置和壁纸数据可保留。");return;
+                L"自动恢复未完成，请使用同版本或更新的 泊岸 安装包覆盖安装。账户、设置和壁纸数据可保留。");return;
         }
         uiDirectory=integrity.directory;
         Startup(integrity.recovered?"ui-recovered":"ui-verified");

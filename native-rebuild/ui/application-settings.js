@@ -1,6 +1,6 @@
 import {titlebarBackIcon} from './dom.js';
 import {syncSettingsControlBusy,syncSettingsPending} from './settings-frame.js';
-import {mountAccount,LUME_LOGO,REFRESH_ICON} from './account.js';
+import {mountAccount,COVE_LOGO,REFRESH_ICON} from './account.js';
 import {validApplicationSettingsState} from './settings-account-protocol.js';
 import {DIAGNOSTICS_ENABLED} from './diagnostics.js';
 import {settingsRange} from './settings-range.js';
@@ -15,13 +15,13 @@ const defaultPerformanceSettings={fullscreenBehavior:'pause',focusBehavior:'igno
   displayPausePolicy:'per-display',algorithm:'grid'};
 const text={
   'zh-CN':{
-    appearance:'界面外观',lightMode:'浅色',darkMode:'深色',settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',user:'用户设置',autostart:'开机启动',updateReminders:'后台检查更新并通过灵动岛提醒',diagnostics:'诊断与维护',support:'问题反馈',about:'关于',agreement:'用户协议',
+    appearance:'界面外观',lightMode:'浅色',darkMode:'深色',settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',user:'用户设置',autostart:'开机启动',updateReminders:'双线路检查更新 · 灵动岛提醒',diagnostics:'诊断与维护',support:'问题反馈',about:'关于',agreement:'开源许可与说明',
     supportDescription:'遇到组件不显示、材质失效、任务栏异常、壁纸卡顿或程序崩溃时，生成一份诊断报告发给我们，我们可以据此直接定位原因。',
     supportPrivacy:'报告包含系统与显卡信息、各组件状态、运行日志和崩溃记录，不包含账号密码、登录凭据和位置信息。报告只保存在你的桌面，由你决定发给谁。',
     supportCreate:'生成诊断报告',supportLogs:'打开日志文件夹',supportWorking:'正在生成诊断报告…',
     supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制，可直接粘贴到评论区或聊天里。',
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
-    supportHelp:'解决方式请查看',supportDocument:'官方bug解决文档',
+    supportHelp:'查看或提交问题',supportDocument:'泊岸问题反馈',
     supportDone:'已保存到桌面：{file}，请把这个文件发给我们。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
     language:'语言',languageDescription:'选择泊岸桌面的显示语言。',
     interfaceScale:'界面缩放',interfaceScaleRatio:'缩放比例',
@@ -69,13 +69,13 @@ const text={
     diagnosticClearConfirm:'确定清除问题记录和运行事件吗？',
   },
   en:{
-    appearance:'Appearance',lightMode:'Light',darkMode:'Dark',settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',user:'User settings',autostart:'Startup',updateReminders:'Update reminders',diagnostics:'Diagnostics & maintenance',support:'Report a problem',about:'About',agreement:'User agreement',
+    appearance:'Appearance',lightMode:'Light',darkMode:'Dark',settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',user:'User settings',autostart:'Startup',updateReminders:'Dual-source update reminders',diagnostics:'Diagnostics & maintenance',support:'Report a problem',about:'About',agreement:'Licenses and notices',
     supportDescription:'If a component does not show, materials stop working, the taskbar misbehaves, the wallpaper stutters or Cove Desktop crashes, create a diagnostic report and send it to us so the cause can be found directly.',
     supportPrivacy:'The report contains system and graphics information, component states, runtime logs and crash records. It never includes passwords, sign-in credentials or your location. It is saved on your desktop and you decide who receives it.',
     supportCreate:'Create diagnostic report',supportLogs:'Open log folder',supportWorking:'Creating the diagnostic report…',
     supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied. Paste it into a comment or chat.',
     supportChecks:'Startup self-check',supportChecking:'Checking…',supportCheckOk:'OK',supportCheckProblem:'Problem',supportCheckUnknown:'Unknown',supportFix:'Suggestion: ',
-    supportHelp:'For solutions, see',supportDocument:'Official bug troubleshooting guide',
+    supportHelp:'View or report a problem at',supportDocument:'Cove Desktop issues',
     supportDone:'Saved to your desktop: {file}. Please send this file to us.',supportFailed:'Could not create the report: {error}',supportUnavailable:'The diagnostic report is not available right now.',
     language:'Language',languageDescription:'Choose the display language for Cove Desktop.',
     interfaceScale:'Interface scale',interfaceScaleRatio:'Scale',
@@ -227,7 +227,7 @@ export function mountApplicationSettings(host,{bridge,localOnly=false,onBack=()=
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="supportChecks"></div>
     <div class="application-settings__diagnostics-evidence" data-support-checks></div></div>
     <p class="application-settings__support-help"><span data-settings-text="supportHelp"></span>
-    <a href="https://www.lumedesktop.com/bugs.html" target="_blank" rel="noopener" data-support-action="open-help" data-settings-text="supportDocument"></a></p></div>
+    <a href="https://github.com/liujianhong007-max/CoveDesktop/issues" target="_blank" rel="noopener" data-support-action="open-help" data-settings-text="supportDocument"></a></p></div>
     <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="diagnostics" hidden>
     <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="diagnostics"></div>
     <p class="application-settings__description" data-settings-text="diagnosticDescription"></p>
@@ -246,11 +246,11 @@ export function mountApplicationSettings(host,{bridge,localOnly=false,onBack=()=
     <div class="application-settings__diagnostics-evidence" data-diagnostic-evidence></div>
     </div>
     <div class="application-settings__panel application-settings__about" data-settings-panel="about" hidden>
-    <div class="application-settings__brand"><div class="application-settings__logo">${LUME_LOGO}</div><div class="application-settings__brand-name">泊岸桌面 · Cove Desktop</div>
-    <div class="application-settings__version"><span data-settings-text="version"></span> 1.1.7.29</div>
+    <div class="application-settings__brand"><div class="application-settings__logo">${COVE_LOGO}</div><div class="application-settings__brand-name">泊岸桌面 · Cove Desktop</div>
+    <div class="application-settings__version"><span data-settings-text="version"></span> 1.1.7.30</div>
     <div class="application-settings__update-actions">${['checkUpdate','downloadUpdate','installUpdate'].map(action=>`<button type="button" data-settings-action="${action}">${action==='checkUpdate'?REFRESH_ICON:`<span class="application-settings__glyph" aria-hidden="true">${action==='downloadUpdate'?'&#xE896;':'&#xE74E;'}</span>`}<span data-settings-text="${action}"></span></button>`).join('')}</div>
     <div data-update-status role="status" aria-live="polite"></div><progress data-update-progress max="100" hidden></progress></div>
-    <div class="application-settings__copyright">Copyright 2026 LumeDesktop · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="agreement"></button></div><div class="application-settings__legal-text" data-settings-legal-text hidden></div></div></div>
+    <div class="application-settings__copyright">Cove Desktop · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="agreement"></button></div><div class="application-settings__legal-text" data-settings-legal-text hidden></div></div></div>
     <p class="application-settings__message" data-settings-message role="status" aria-live="polite"></p></section>`;
   host.replaceChildren(root);
   const $=selector=>root.querySelector(selector),panels=[...root.querySelectorAll('[data-settings-panel]')];
@@ -569,7 +569,7 @@ export function mountApplicationSettings(host,{bridge,localOnly=false,onBack=()=
     try {
       const blob=new Blob([diagnostics.text(report)],{type:'application/json'});
       const url=URL.createObjectURL(blob),anchor=doc.createElement('a');
-      anchor.href=url;anchor.download=`lume-diagnostic-${new Date().toISOString().replaceAll(':','-')}.json`;
+      anchor.href=url;anchor.download=`cove-diagnostic-${new Date().toISOString().replaceAll(':','-')}.json`;
       anchor.click();setTimeout(()=>URL.revokeObjectURL(url),0);
       diagnostics.saveNote(note);setDiagnosticMessage(text[effective('language')].diagnosticExported);
     } catch {setDiagnosticMessage(text[effective('language')].failure);}

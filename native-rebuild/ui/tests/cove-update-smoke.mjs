@@ -86,7 +86,7 @@ try {
     const check=page.locator('[data-settings-action="checkUpdate"]');
     await check.click({timeout:4500});
     assert.equal(await page.evaluate(()=>harness.commands.filter(x=>x?.action==='checkUpdate').length),1);
-    await page.evaluate(()=>harness.settingsSnapshot({update:{status:'available',version:'1.1.7.29',progress:0}}));
+    await page.evaluate(()=>harness.settingsSnapshot({update:{status:'available',version:'1.1.7.31',progress:0}}));
     await page.locator('[data-settings-action="downloadUpdate"]').click({timeout:4500});
     assert.equal(await page.evaluate(()=>harness.commands.filter(x=>x?.action==='downloadUpdate').length),1);
     console.log(viewport.width,'check + confirmed update passed');

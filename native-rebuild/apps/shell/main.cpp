@@ -26,7 +26,7 @@ int RunShell(int argc, wchar_t** argv) {
             CloseHandle(snapshot);
             if (active) {
                 if (!wcsstr(GetCommandLineW(), L"--tray-only"))
-                    MessageBoxW(nullptr, L"Lume 正在运行。请先从托盘或顶部菜单退出 Lume，再打开泊岸桌面。",
+                    MessageBoxW(nullptr, L"已有其他桌面程序在运行。请先从托盘退出冲突的程序，再打开泊岸桌面。",
                                 L"泊岸桌面", MB_OK | MB_ICONINFORMATION);
                 return 0;
             }

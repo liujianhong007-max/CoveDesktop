@@ -803,7 +803,7 @@ struct DockSession::Impl {
         if (!icons.SetPaths(unique, [target,pending=iconNotificationPending] {
                 if(!pending->exchange(true)&&!PostMessageW(target,IconsUpdated,0,0))pending->store(false);
             }, iconPixels))
-            OutputDebugStringW(L"Lume Dock icon cache update rejected\n");
+            OutputDebugStringW(L"Cove Dock icon cache update rejected\n");
     }
     const std::string& IconSource(const dock::Item& item) const {
         if(item.kind==dock::Kind::Lume)return lumePath;
@@ -1198,7 +1198,7 @@ struct DockSession::Impl {
             if (w == SettleTimer) KillTimer(hwnd, SettleTimer);
             if (self->gameIdle && !self->summoned) return 0;
             self->Refresh();
-            if(self->ready&&!self->icons.RetryMissing())OutputDebugStringW(L"Lume Dock icon recovery rejected\n");
+            if(self->ready&&!self->icons.RetryMissing())OutputDebugStringW(L"Cove Dock icon recovery rejected\n");
             return 0;
         }
         return DefWindowProcW(hwnd, message, w, l);

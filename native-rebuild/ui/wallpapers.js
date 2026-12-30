@@ -119,7 +119,7 @@ export function wallpaperThumbnailUrl(item) {
   return item.kind==="image" && validWallpaperMediaUrl(item.url) ? item.url : "";
 }
 
-// The home carousel is backed by the same official catalog as the library.
+// The home carousel is backed by the same online catalog as the library.
 // Keep the official carousel order, then fill absent entries from the current
 // directory. A static-only directory remains a valid offline fallback.
 export function wallpaperHomeItems(state) {
@@ -266,7 +266,7 @@ export function wallpaperEngagementError(error) {
     case "LIKE_FAILED":
       return t("喜欢操作失败，请稍后重试","Like operation failed. Please try again later.");
     case "AUTH_REQUIRED":
-      return t("登录 Lume 后可喜欢壁纸","Sign in to Lume to like wallpapers");
+      return t("此壁纸来源不支持本地收藏","Local favorites are unavailable for this source");
     case "DOWNLOAD_STATS_FAILED":
       return t("壁纸已下载，下载数量记录失败","Wallpaper downloaded, but recording the download count failed.");
     case "DOWNLOAD_STATS_QUOTA":
@@ -285,15 +285,15 @@ export function wallpaperError(error) {
     "WALLPAPER_DOWNLOAD_QUOTA":t("今日下载额度已用尽","Today's download quota is used up"),
     "WALLPAPER_DOWNLOAD_QUEUE_FULL":t("等待下载的壁纸太多，请稍后再试","Too many wallpapers are waiting to download. Try again shortly."),
     "WALLPAPER_DOWNLOAD_AUTHORIZATION":t("下载额度校验失败，请检查网络后重试","Could not verify the download allowance. Check your connection and retry."),
-    "WALLPAPER_CATALOG_OFFLINE":t("暂时无法更新官方目录，正在显示已缓存的壁纸","Cannot update the official catalog. Showing cached wallpapers."),
-    "WALLPAPER_CATALOG_CACHE_SAVE":t("官方目录已更新，但本地缓存保存失败","The official catalog was updated, but its local cache could not be saved."),
+    "WALLPAPER_CATALOG_OFFLINE":t("暂时无法更新在线图库，正在显示已缓存的壁纸","Cannot update the online catalog. Showing cached wallpapers."),
+    "WALLPAPER_CATALOG_CACHE_SAVE":t("在线图库已更新，但本地缓存保存失败","The online catalog was updated, but its local cache could not be saved."),
     "WALLPAPER_PLAYER_EXITED":t("壁纸播放器意外退出，请点击“应用”重试",'The wallpaper player exited unexpectedly. Click "Apply" to try again.'),
-    "WALLPAPER_RUNTIME_FAILED":t("壁纸服务异常，请重新启动 Lume","The wallpaper service failed. Restart Lume."),
+    "WALLPAPER_RUNTIME_FAILED":t("壁纸服务异常，请重新启动 泊岸","The wallpaper service failed. Restart Cove."),
     "WALLPAPER_BUSY":t("正在处理壁纸，请稍候","Processing wallpaper. Please wait."),
     "WALLPAPER_SAVE_FAILED":t("壁纸设置保存失败，请重试","Could not save wallpaper settings. Please try again."),
     "WALLPAPER_FAVORITES_LOAD":t("本地喜欢记录读取失败，请重试","Could not load local likes. Please try again."),
     "WALLPAPER_FAVORITES_SAVE":t("本地喜欢记录保存失败，请重试","Could not save local likes. Please try again."),
-    "WALLPAPER_CATALOG_CONFLICT":t("官方壁纸信息已更改，请刷新目录后重试","Official wallpaper information has changed. Refresh the catalog and try again."),
+    "WALLPAPER_CATALOG_CONFLICT":t("在线壁纸信息已更改，请刷新目录后重试","Online wallpaper information has changed. Refresh the catalog and try again."),
     "WALLPAPER_MEDIA_IN_USE":t("这张壁纸正在使用，请先停止壁纸和预览","This wallpaper is in use. Stop wallpaper playback and its preview first."),
     "WALLPAPER_FILE_BUSY":t("壁纸文件正在使用，请停止播放后重试","The wallpaper file is in use. Stop playback and try again."),
     "WALLPAPER_DISPLAY_MISSING":t("所选显示器已断开，请重新选择显示器","The selected display was disconnected. Select a display again."),
@@ -324,11 +324,11 @@ export function wallpaperError(error) {
   };
   const code=error?.split(":",1)[0];
   if (messages[code]) return messages[code];
-  if (/^WALLPAPER_HTTP_/.test(error)) return t("官方壁纸暂时无法访问，请稍后重试","Official wallpapers are temporarily unavailable. Please try again later.");
+  if (/^WALLPAPER_HTTP_/.test(error)) return t("在线壁纸暂时无法访问，请稍后重试","Online wallpapers are temporarily unavailable. Please try again later.");
   if (/^WALLPAPER_(PROTECTION_|PROTECTED_FILE_)/.test(error)) return t("壁纸文件读取失败，请重新下载","Could not read the wallpaper file. Download it again.");
   if (/^WALLPAPER_IMPORT_/.test(error)) return t("导入失败，请检查文件后重试","Import failed. Check the file and try again.");
   if (/^WALLPAPER_LIBRARY_/.test(error)) return t("壁纸库操作失败，请重试","Wallpaper library operation failed. Please try again.");
-  if (/^WALLPAPER_(CATALOG_|DOWNLOAD_|CONTENT_)/.test(error)) return t("官方壁纸读取失败，请刷新后重试","Could not load official wallpapers. Refresh and try again.");
+  if (/^WALLPAPER_(CATALOG_|DOWNLOAD_|CONTENT_)/.test(error)) return t("在线壁纸读取失败，请刷新后重试","Could not load online wallpapers. Refresh and try again.");
   if (/^MPV_/.test(error)) return t("壁纸播放失败，请重新应用壁纸","Wallpaper playback failed. Apply the wallpaper again.");
   return messages[error] || (error ? t(`壁纸操作失败：${error}`,`Wallpaper operation failed: ${error}`) : "");
 }

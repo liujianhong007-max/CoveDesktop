@@ -55,7 +55,7 @@ bool ApplicationTray::Create(HINSTANCE instance, std::function<void(TrayAction)>
     heartbeat_ = std::move(heartbeat);
     WNDCLASSW wc{}; wc.hInstance=instance; wc.lpfnWndProc=WindowProc; wc.lpszClassName=kTrayClass;
     if (!RegisterClassW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return false;
-    window_=CreateWindowExW(WS_EX_TOOLWINDOW,kTrayClass,L"Lume background",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,this);
+    window_=CreateWindowExW(WS_EX_TOOLWINDOW,kTrayClass,L"Cove background",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,this);
     if (!window_) return false;
     if(heartbeat_)SetTimer(window_,kHeartbeatTimer,5000,nullptr);
     return AddIcon();

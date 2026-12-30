@@ -1,3 +1,4 @@
+#include "core/application_settings/update_routes.h"
 #include "apps/shell/application_settings_session.h"
 #include "platform/windows/application_settings/application_settings_ports.h"
 #include "vendor/nlohmann/json.hpp"
@@ -86,6 +87,30 @@ void Pipeline(bool failedDownload, bool failedLaunch, bool cancel) {
 int main(int argc, char** argv) {
     try {
         const auto release = EvaluateManifest(manifest);
+        {
+            Cancellation stop;
+            std::vector<bool> order;
+            auto response=routes::TryBoth(stop,[&](bool domestic)->ManifestResponse{
+                order.push_back(domestic);
+                return domestic ? ManifestResponse{{},"update-manifest"} : ManifestResponse{manifest,{}};
+            });
+            Check(response.body==manifest && order==std::vector<bool>{true,false},"invalid primary feed falls back to GitHub");
+            order.clear();
+            auto file=routes::TryBoth(stop,[&](bool domestic)->PreparedUpdate{
+                order.push_back(domestic);
+                return domestic ? PreparedUpdate{{},"update-checksum"} : PreparedUpdate{L"verified",{}};
+            });
+            Check(file.path==L"verified" && order.size()==2,"corrupt first download switches only once");
+            for(const auto* code : {"","update-cache","update-cancelled"}){
+                int attempts=0;
+                routes::TryBoth(stop,[&](bool)->PreparedUpdate{ ++attempts;return {{},code}; });
+                Check(attempts==1,"no second download for success, local errors or cancellation");
+            }
+            stop.cancelled=true;
+            routes::TryBoth(stop,[](bool)->ManifestResponse{throw std::runtime_error("cancelled request made network call");});
+            Check(routes::Asset("1.2.0",true)=="https://cnb.cool/covedesktop/desktop/-/releases/download/v1.2.0/CoveDesktop-1.2.0-x64-Full-Setup.exe"
+                && routes::Asset("1.2.0",false)==release.installer.url,"deterministic mirror URLs");
+        }
         std::string signedFeed=R"({"payload":"{\"version\":\"1.1.7.27\"}","signature":"6746808B7E6D40502414919A7DF3A0F5191DA1AAEB009EE79BFEF098C7D97C15A6EC4021318489AA9B01E24991112A99BB73702190DE757750B7EBD4CAE990DF"})";
         Check(windows::VerifiedUpdatePayload(signedFeed)==R"({"version":"1.1.7.27"})","verify release signature");
         signedFeed[signedFeed.find("27")]='9';

@@ -139,7 +139,7 @@ begin
   Result := '';
   Dir := ExpandConstant('{app}');
   if FileExists(Dir+'\LumeShell.exe') then begin
-    Result := '请选择独立目录，避免覆盖原版 Lume。';
+    Result := '请选择独立目录，避免覆盖已有的其他桌面程序。';
     exit;
   end;
   if not ExtractOnly and not HasWebView then begin
@@ -164,7 +164,7 @@ begin
     UpdateStopped := True;
   end;
   if FileExists(Dir+'\CoveDesktop.exe') and not ExtractOnly and CheckForMutexes('Local\LumeNativeShell1021') then
-    Result := '请先从托盘退出正在运行的泊岸桌面或 Lume，然后重试。';
+    Result := '请先从托盘退出正在运行的泊岸桌面或冲突的桌面程序，然后重试。';
   if Result <> '' then exit;
   if FileExists(Dir+'\CoveDesktop.exe') then begin
     if (not ParkHook('LumeMinimizeHook32.dll', Old32)) or
@@ -195,7 +195,7 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if (CurPageID = wpFinished) and not CanLaunch and not ExtractOnly then
-    WizardForm.FinishedLabel.Caption := '安装完成。请先从托盘退出正在运行的泊岸桌面或 Lume，再从开始菜单打开新安装的泊岸桌面。';
+    WizardForm.FinishedLabel.Caption := '安装完成。请先从托盘退出正在运行的泊岸桌面或冲突的桌面程序，再从开始菜单打开新安装的泊岸桌面。';
 end;
 
 

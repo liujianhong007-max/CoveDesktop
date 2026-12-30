@@ -124,8 +124,8 @@ test("validated recording notices are delivered without reducing wallpaper succe
 const engagementFeedback=[
   ["WALLPAPER_STATS_UNAVAILABLE","统计暂不可用，请稍后重试","Statistics are unavailable. Please try again later."],
   ["WALLPAPER_LIKE_FAILED","喜欢操作失败，请稍后重试","Like operation failed. Please try again later."],
-  ["AUTH_REQUIRED","登录 Lume 后可喜欢壁纸","Sign in to Lume to like wallpapers"],
-  ["WALLPAPER_AUTH_REQUIRED","登录 Lume 后可喜欢壁纸","Sign in to Lume to like wallpapers"],
+  ["AUTH_REQUIRED","此壁纸来源不支持本地收藏","Local favorites are unavailable for this source"],
+  ["WALLPAPER_AUTH_REQUIRED","此壁纸来源不支持本地收藏","Local favorites are unavailable for this source"],
   ["WALLPAPER_DOWNLOAD_STATS_FAILED","壁纸已下载，下载数量记录失败","Wallpaper downloaded, but recording the download count failed."],
   ["DOWNLOAD_STATS_FAILED","壁纸已下载，下载数量记录失败","Wallpaper downloaded, but recording the download count failed."],
   ["WALLPAPER_DOWNLOAD_STATS_QUOTA","壁纸已下载，下载数量记录受服务端每日额度限制","Wallpaper downloaded, but recording the download count is limited by the server's daily quota."],
@@ -289,7 +289,7 @@ test("native ready account capability and both busy states gate the heart", () =
   assert.match(wallpaperDetail(state),/data-wallpaper-action="like"[^>]*aria-pressed="true"/);
   assert.doesNotMatch(wallpaperDetail(state),/data-wallpaper-action="like"[^>]*disabled/);
   const guest=engaged(selected,{canLike:false});
-  assert.match(wallpaperDetail(guest),/data-wallpaper-action="like"[^>]*title="[^"]*登录[^"]*"[^>]*disabled/);
+  assert.match(wallpaperDetail(guest),/data-wallpaper-action="like"[^>]*title="此壁纸来源不支持本地收藏"[^>]*disabled/);
   for (const busy of [
     engaged(selected,{busy:true}),reduce(state,{type:"request",scope:"wallpaper"}),
     reduce(state,{type:"unavailable",scope:"wallpaper"}),
@@ -645,7 +645,7 @@ test("real catalog filtering and pagination use source records instead of bundle
   assert.equal(model.wallpaperCollection(state).total,0);
 });
 
-test("home carousel uses official catalog records and opens a downloadable detail", () => {
+test("home carousel uses online catalog records and opens a downloadable detail", () => {
   const state=reduce(ready({catalog:[item({id:"official-home",title:"Official home cover"})]}),
     {type:"navigate",view:"home"});
   const html=home(state);
@@ -725,7 +725,7 @@ test("home carousel falls back to actual directory order when no cover ranks are
   assert.deepEqual(model.wallpaperHomeItems(state).map(entry=>entry.id),catalog.map(entry=>entry.id));
 });
 
-test("official wallpaper assets load only through the CDN, never the COS bucket", () => {
+test("online wallpaper assets load only through the CDN, never the COS bucket", () => {
   const staticUrl="https://static.lumedesktop.com/lume/wallpapers/official/thumbnails/asset-cache-test.jpg";
   const cosUrl="https://lume-12345-1444884137.cos.ap-nanjing.myqcloud.com/lume/wallpapers/official/thumbnails/asset-cache-test.jpg";
   assert.deepEqual(model.wallpaperAssetCandidates(staticUrl),[staticUrl]);
@@ -903,20 +903,20 @@ test("a failed video catalog beside loaded images offers retry instead of an emp
   for (const catalogError of ["video:WALLPAPER_HTTP_SEND","WALLPAPER_CATALOG_OFFLINE:video:WALLPAPER_HTTP_SEND"]) {
     const state=reduce(ready({catalogStatus:"ready",catalogError,catalog:[image]}),{type:"navigate",view:"wallpaperOfficial"});
     const html=library(state);
-    assert.doesNotMatch(html,/暂无官方壁纸/);
-    assert.match(html,/官方目录加载失败/);
+    assert.doesNotMatch(html,/暂无在线壁纸/);
+    assert.match(html,/在线图库加载失败/);
     assert.match(html,/data-wallpaper-action="refresh"/);
   }
-  assert.equal(model.wallpaperError("video:WALLPAPER_HTTP_SEND"),"动态壁纸：官方壁纸暂时无法访问，请稍后重试");
+  assert.equal(model.wallpaperError("video:WALLPAPER_HTTP_SEND"),"动态壁纸：在线壁纸暂时无法访问，请稍后重试");
   const healthy=reduce(ready({catalogStatus:"ready",catalogError:"",catalog:[image]}),{type:"navigate",view:"wallpaperOfficial"});
-  assert.match(library(healthy),/暂无官方壁纸/);
+  assert.match(library(healthy),/暂无在线壁纸/);
 });
 
-test("official wallpaper loading renders source-sized skeleton cards before catalog records arrive", () => {
+test("online wallpaper loading renders source-sized skeleton cards before catalog records arrive", () => {
   const state=reduce(ready({catalogStatus:"loading",catalog:[]}),{type:"navigate",view:"wallpaperOfficial"});
   const html=library(state);
   assert.equal((html.match(/wallpaper-card-loading/g) || []).length,36);
-  assert.doesNotMatch(html,/正在读取官方壁纸|暂无官方壁纸/);
+  assert.doesNotMatch(html,/正在读取在线壁纸|暂无在线壁纸/);
   assert.doesNotMatch(html,/data-wallpaper-page=/);
 });
 
@@ -1060,21 +1060,21 @@ test("detail escapes untrusted titles and errors instead of injecting markup", (
 test("native wallpaper failures present clear recovery actions in Simplified Chinese", () => {
   const messages={
     WALLPAPER_PLAYER_EXITED:"壁纸播放器意外退出，请点击“应用”重试",
-    WALLPAPER_RUNTIME_FAILED:"壁纸服务异常，请重新启动 Lume",
+    WALLPAPER_RUNTIME_FAILED:"壁纸服务异常，请重新启动 泊岸",
     WALLPAPER_BUSY:"正在处理壁纸，请稍候",
     WALLPAPER_SAVE_FAILED:"壁纸设置保存失败，请重试",
     WALLPAPER_FAVORITES_LOAD:"本地喜欢记录读取失败，请重试",
     WALLPAPER_FAVORITES_SAVE:"本地喜欢记录保存失败，请重试",
-    WALLPAPER_CATALOG_CONFLICT:"官方壁纸信息已更改，请刷新目录后重试",
+    WALLPAPER_CATALOG_CONFLICT:"在线壁纸信息已更改，请刷新目录后重试",
     WALLPAPER_MEDIA_IN_USE:"这张壁纸正在使用，请先停止壁纸和预览",
     WALLPAPER_DISPLAY_MISSING:"所选显示器已断开，请重新选择显示器",
     WALLPAPER_PLAYER_MISSING:"播放器不可用，请检查安装文件",
-    WALLPAPER_HTTP_503:"官方壁纸暂时无法访问，请稍后重试",
+    WALLPAPER_HTTP_503:"在线壁纸暂时无法访问，请稍后重试",
   };
   for (const [code,text] of Object.entries(messages)) assert.equal(model.wallpaperError(code),text);
   const state=reduce(ready({catalogStatus:"failed",catalogError:"WALLPAPER_HTTP_503"}),
     {type:"navigate",view:"wallpaperOfficial"});
-  assert.match(library(state),/官方壁纸暂时无法访问，请稍后重试/);
+  assert.match(library(state),/在线壁纸暂时无法访问，请稍后重试/);
   assert.doesNotMatch(library(state),/WALLPAPER_HTTP_503/);
 });
 
@@ -1092,10 +1092,10 @@ test("normal cached catalogs stay quiet without hiding wallpapers or pagination"
 
 test("catalog failures remain visible when cached records are still usable", () => {
   const messages={
-    "WALLPAPER_CATALOG_OFFLINE:WALLPAPER_HTTP_SEND":"暂时无法更新官方目录，正在显示已缓存的壁纸",
-    "WALLPAPER_CATALOG_CACHE_SAVE:WALLPAPER_LIBRARY_WRITE":"官方目录已更新，但本地缓存保存失败",
-    "video:WALLPAPER_HTTP_503":"动态壁纸：官方壁纸暂时无法访问，请稍后重试",
-    "image:WALLPAPER_HTTP_503":"静态壁纸：官方壁纸暂时无法访问，请稍后重试",
+    "WALLPAPER_CATALOG_OFFLINE:WALLPAPER_HTTP_SEND":"暂时无法更新在线图库，正在显示已缓存的壁纸",
+    "WALLPAPER_CATALOG_CACHE_SAVE:WALLPAPER_LIBRARY_WRITE":"在线图库已更新，但本地缓存保存失败",
+    "video:WALLPAPER_HTTP_503":"动态壁纸：在线壁纸暂时无法访问，请稍后重试",
+    "image:WALLPAPER_HTTP_503":"静态壁纸：在线壁纸暂时无法访问，请稍后重试",
   };
   for (const [code,text] of Object.entries(messages)) {
     assert.equal(model.wallpaperError(code),text);

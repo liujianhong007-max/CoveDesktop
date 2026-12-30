@@ -41,6 +41,12 @@ int main() {
     const auto release = EvaluateManifest(valid, "1.0.7");
     Check(release.update.status == "available" && release.update.version == "1.1.7" && release.error.empty() && release.installer.size == 1024,
           "valid native metadata exposes a verified download descriptor");
+    auto mirror=valid;
+    mirror.replace(mirror.find("https://"),std::string("https://github.com/liujianhong007-max/CoveDesktop/releases/download/").size(),
+        "https://cnb.cool/covedesktop/desktop/-/releases/download/");
+    Check(EvaluateManifest(mirror,"1.0.7").update.status=="available","CNB mirror allowed for exact project");
+    mirror.replace(mirror.find("covedesktop"),11,"other-owner");
+    Check(EvaluateManifest(mirror,"1.0.7").update.status=="error","unrelated CNB projects blocked");
     auto mismatch=valid;
     mismatch.replace(mismatch.find("1.1.7"),5,"1.2.0");
     Check(EvaluateManifest(mismatch,"1.0.7").update.status=="error","URL must match release version");
