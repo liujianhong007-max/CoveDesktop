@@ -1,0 +1,133 @@
+﻿[Setup]
+AppId={{870A113D-0AB7-462E-B688-D04B88245027}
+AppName=泊岸桌面
+AppVersion={#ReleaseVersion}
+VersionInfoVersion={#ReleaseVersion}
+VersionInfoDescription=泊岸桌面安装程序（含动态壁纸播放器）
+AppPublisher=Cove Desktop
+DefaultDirName={localappdata}\Programs\CoveDesktop
+DisableDirPage=no
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir={#OutputFolder}
+OutputBaseFilename=CoveDesktop-{#ReleaseVersion}-x64-Full-Setup
+SetupIconFile=native-rebuild\packaging\cove.ico
+UninstallDisplayIcon={app}\CoveDesktop.exe
+WizardStyle=modern
+Compression=lzma2/max
+SolidCompression=yes
+CloseApplications=no
+RestartApplications=no
+Uninstallable=not ExtractOnly
+CreateUninstallRegKey=not ExtractOnly
+ShowLanguageDialog=no
+DisableWelcomePage=yes
+SetupLogging=no
+
+[Languages]
+Name: "zhcn"; MessagesFile: "native-rebuild\packaging\installer-languages\ChineseSimplified.isl"
+
+[Tasks]
+Name: "desktop"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式"
+
+[Files]
+Source: "build-artifacts\native-rebuild\release\LumeSetupShutdown.exe"; Flags: dontcopy
+Source: "{#WebSetup}"; Flags: dontcopy
+Source: "{#PackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+Type: files; Name: "{app}\wallpaper-runtime\VALIDATION-ONLY.txt"; Check: IsPreviousNotice
+
+[Icons]
+Name: "{userprograms}\泊岸桌面"; Filename: "{app}\CoveDesktop.exe"; WorkingDir: "{app}"; Check: not ExtractOnly
+Name: "{userdesktop}\泊岸桌面"; Filename: "{app}\CoveDesktop.exe"; WorkingDir: "{app}"; Tasks: desktop; Check: not ExtractOnly
+
+[Run]
+Filename: "{app}\CoveDesktop.exe"; WorkingDir: "{app}"; Parameters: "--tray-only"; Flags: nowait; Check: ResumeAfterUpdate
+Filename: "{app}\CoveDesktop.exe"; WorkingDir: "{app}"; Description: "启动泊岸桌面"; Flags: postinstall nowait skipifsilent; Check: CanLaunch
+
+[Code]
+function ExtractOnly: Boolean;
+begin
+  Result := ExpandConstant('{param:COVEEXTRACT|0}') = '1';
+end;
+
+function CanLaunch: Boolean;
+begin
+  Result := not ExtractOnly and not CheckForMutexes('Local\LumeNativeShell1021');
+end;
+
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:COVEUPDATE|0}') = '1';
+end;
+
+function ResumeAfterUpdate: Boolean;
+begin
+  Result := IsUpdate and CanLaunch;
+end;
+
+function HasWebView: Boolean;
+var
+  Key, Version: String;
+begin
+  Key := 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  Result := (RegQueryStringValue(HKLM32,Key,'pv',Version) or RegQueryStringValue(HKCU,Key,'pv',Version))
+    and (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+function IsPreviousNotice: Boolean;
+var
+  Path: String;
+begin
+  Result := False;
+  Path := ExpandConstant('{app}\wallpaper-runtime\VALIDATION-ONLY.txt');
+  if FileExists(Path) then
+    Result := CompareText(GetSHA256OfFile(Path), 'CAC3BB9B1EDBD92870190EDF3553FC1208EFFE953DEE8883E89017BD094743BA') = 0;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+  Dir: String;
+begin
+  Result := '';
+  Dir := ExpandConstant('{app}');
+  if FileExists(Dir+'\LumeShell.exe') then begin
+    Result := '请选择独立目录，避免覆盖原版 Lume。';
+    exit;
+  end;
+  if not ExtractOnly and not HasWebView then begin
+    ExtractTemporaryFile('MicrosoftEdgeWebView2Setup.exe');
+    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebView2Setup.exe'), '/silent /install',
+        '', SW_HIDE, ewWaitUntilTerminated, Code) or not HasWebView then begin
+      Result := '请联网安装 Microsoft Edge WebView2 Runtime 后重试。';
+      exit;
+    end;
+  end;
+  if IsUpdate and not ExtractOnly then begin
+    if not FileExists(Dir+'\CoveDesktop.exe') then begin
+      Result := '找不到原安装目录，请手动安装。';
+      exit;
+    end;
+    ExtractTemporaryFile('LumeSetupShutdown.exe');
+    if not Exec(ExpandConstant('{tmp}\LumeSetupShutdown.exe'), '--close-cove "' + Dir + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+      Result := '泊岸未能正常退出。请退出后重试。';
+      exit;
+    end;
+  end;
+  if FileExists(Dir+'\CoveDesktop.exe') and not ExtractOnly and CheckForMutexes('Local\LumeNativeShell1021') then
+    Result := '请先从托盘退出正在运行的泊岸桌面或 Lume，然后重试。';
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and not CanLaunch and not ExtractOnly then
+    WizardForm.FinishedLabel.Caption := '安装完成。请先从托盘退出正在运行的泊岸桌面或 Lume，再从开始菜单打开新安装的泊岸桌面。';
+end;
+
+
+
