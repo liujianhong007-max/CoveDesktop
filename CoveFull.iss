@@ -49,6 +49,49 @@ Filename: "{app}\CoveDesktop.exe"; WorkingDir: "{app}"; Parameters: "--tray-only
 Filename: "{app}\CoveDesktop.exe"; WorkingDir: "{app}"; Description: "启动泊岸桌面"; Flags: postinstall nowait skipifsilent; Check: CanLaunch
 
 [Code]
+var
+  Old32, Old64: String;
+  UpdateStopped, Finished: Boolean;
+
+function ParkHook(const Name: String; var Previous: String): Boolean;
+var
+  FilePath, Backup: String;
+  Index: Integer;
+begin
+  Result := True;
+  FilePath := ExpandConstant('{app}\') + Name;
+  if not FileExists(FilePath) then exit;
+  // Explorer and other windows can keep the image mapped after the host exits.
+  // Rename in place. Never terminate these unrelated processes.
+  Index := 0;
+  repeat
+    Backup := FilePath + '.cove-old-' + IntToStr(Index);
+    Index := Index + 1;
+  until (not FileExists(Backup)) or (Index > 1000);
+  Result := (not FileExists(Backup)) and RenameFile(FilePath, Backup);
+  if Result then Previous := Backup;
+end;
+
+procedure SettleHook(const Name: String; var Previous: String);
+var
+  FilePath: String;
+begin
+  if Previous = '' then exit;
+  FilePath := ExpandConstant('{app}\') + Name;
+  if not FileExists(FilePath) then begin
+    if not RenameFile(Previous, FilePath) then Log('Restore failed: ' + Previous);
+  end else if Finished then begin
+    if not DeleteFile(Previous) then Log('Still mapped: ' + Previous);
+  end;
+  Previous := '';
+end;
+
+procedure SettleHooks;
+begin
+  SettleHook('LumeMinimizeHook32.dll', Old32);
+  SettleHook('LumeMinimizeHook64.dll', Old64);
+end;
+
 function ExtractOnly: Boolean;
 begin
   Result := ExpandConstant('{param:COVEEXTRACT|0}') = '1';
@@ -118,9 +161,35 @@ begin
       Result := '泊岸未能正常退出。请退出后重试。';
       exit;
     end;
+    UpdateStopped := True;
   end;
   if FileExists(Dir+'\CoveDesktop.exe') and not ExtractOnly and CheckForMutexes('Local\LumeNativeShell1021') then
     Result := '请先从托盘退出正在运行的泊岸桌面或 Lume，然后重试。';
+  if Result <> '' then exit;
+  if FileExists(Dir+'\CoveDesktop.exe') then begin
+    if (not ParkHook('LumeMinimizeHook32.dll', Old32)) or
+       (not ParkHook('LumeMinimizeHook64.dll', Old64)) then begin
+      SettleHooks;
+      Result := '无法更新窗口动画文件。请确认安装目录可写后再试。';
+    end;
+  end;
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if Step = ssPostInstall then begin
+    Finished := True;
+    SettleHooks;
+  end;
+end;
+
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  SettleHooks;
+  if UpdateStopped and not Finished and CanLaunch and FileExists(ExpandConstant('{app}\CoveDesktop.exe')) then
+    Exec(ExpandConstant('{app}\CoveDesktop.exe'), '--tray-only', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 procedure CurPageChanged(CurPageID: Integer);

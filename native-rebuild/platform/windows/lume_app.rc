@@ -4,8 +4,8 @@ IDI_LUME_APP ICON "../../packaging/cove.ico"
 5897 RCDATA "widget_ui/garden-gnome.png"
 
 1 VERSIONINFO
- FILEVERSION 1,1,7,28
- PRODUCTVERSION 1,1,7,28
+ FILEVERSION 1,1,7,29
+ PRODUCTVERSION 1,1,7,29
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -18,9 +18,9 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "Cove Desktop"
    VALUE "FileDescription", "Cove Desktop"
-   VALUE "FileVersion", "1.1.7.28"
+   VALUE "FileVersion", "1.1.7.29"
    VALUE "ProductName", "Cove Desktop"
-   VALUE "ProductVersion", "1.1.7.28"
+   VALUE "ProductVersion", "1.1.7.29"
   END
  END
  BLOCK "VarFileInfo"
