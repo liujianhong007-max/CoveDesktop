@@ -34,7 +34,7 @@ try {
     ['general','performance','user','support','about'],'开机启动不再占用独立导航项');
   assert.equal(host.firstElementChild.dataset.settingsSection,'general');
   assert.equal(find('[data-setting="autostart"]').checked,false,'本机版新用户自启默认关闭');
-  assert.equal(find('[data-setting="updateReminders"]').closest('.application-settings__field').hidden,true);
+  assert.equal(find('[data-setting="updateReminders"]').closest('.application-settings__field').hidden,false);
   assert.equal(find('[data-setting="autostart"]').disabled,true,'真实系统确认前不能操作自启');
   controller.show('performance');
   const root=host.firstElementChild,fullscreenBehavior=find('[data-performance-setting="fullscreenBehavior"]');
@@ -115,9 +115,9 @@ try {
   assert.equal(input.value,'未保存草稿');
   controller.show('about');
   const beforeUpdates=commands.length;
-  assert.equal(find('.application-settings__update-actions').hidden,true);
+  assert.equal(find('.application-settings__update-actions').hidden,false);
   find('[data-settings-action="checkUpdate"]').click();
-  assert.equal(commands.length,beforeUpdates,'本机版不触发官方更新检查');
+  assert.deepEqual(commands.slice(beforeUpdates),[['checkUpdate',{}]],'one explicit check through the native bridge');
   controller.handleMessage(snapshot(20,{language:'en',update:{status:'incompatible',version:'2.0',progress:0}}));
   assert.match(find('[data-update-status]').textContent,/compatible/i);
   assert.equal(find('[data-settings-action="downloadUpdate"]').hidden,true);
@@ -126,7 +126,8 @@ try {
     controller.handleMessage(snapshot(revision,{update:{status,version:'2.0',progress:0}}));
     assert.equal(find(`[data-settings-action="${action}"]`).hidden,false);
     find(`[data-settings-action="${action}"]`).click();
-    assert.equal(commands.length,beforeUpdates,'即使收到旧的更新快照也不能下载或安装');
+    assert.equal(commands.length,beforeUpdates+revision-19);
+    assert.deepEqual(commands.at(-1),[action,{}]);
   }
   controller.handleMessage(snapshot(23,{busy:true,update:{status:'downloading',version:'2.0',progress:54}}));
   assert.equal(find('[data-update-progress]').value,54);
