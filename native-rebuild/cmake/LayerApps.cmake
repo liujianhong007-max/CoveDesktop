@@ -4,7 +4,7 @@
 
 add_executable(LumeLauncher WIN32 apps/launcher/main.cpp platform/windows/lume_app.rc)
 
-add_executable(LumeShell WIN32 apps/shell/main.cpp platform/windows/lume_app.rc)
+add_executable(LumeShell WIN32 apps/shell/main.cpp platform/windows/lume_app.rc platform/windows/wallpaper_performance.rc)
 add_custom_target(cove-garden-assets
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/garden" "${CMAKE_BINARY_DIR}/garden")
 add_dependencies(LumeShell cove-garden-assets)

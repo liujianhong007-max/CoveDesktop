@@ -1352,9 +1352,9 @@ bool InitializeAndRun(GlassInstance* glass) {
       if (!live) {
         // Wallpaper I/O and WIC decoding must not block other widgets.
         context->ClearState();contextLock.unlock();
-        scene.PrepareWallpaper(monitors,desktopBounds,false);
+        scene.PrepareWallpaper(monitors,desktopBounds,true);
         contextLock.lock();bindPipeline();
-        sceneChanged = scene.RenderWallpaper(monitorRegion,device.Get(),context.Get(),false);
+        sceneChanged = scene.RenderWallpaper(monitorRegion,device.Get(),context.Get(),true);
       }
     }
     output.desktopView = scene.View();
@@ -1949,8 +1949,16 @@ extern "C" __declspec(dllexport) int __cdecl LumeMaterialSetStudioSettings(uint3
   }catch(...){return 0;}
 }
 
-extern "C" __declspec(dllexport) int __cdecl LumeMaterialSetWallpaper(const RECT* monitor,const wchar_t* path,int cover) {
+extern "C" __declspec(dllexport) int __cdecl LumeMaterialFadeWallpaper(
+    const RECT* monitor,const wchar_t* path,int cover,DWORD durationMs) {
   if (path && (!monitor || IsRectEmpty(monitor))) return 0;
-  try { return lume_glass::WallpaperCache::SetWallpaper(monitor,path,cover!=0); }
-  catch (...) { return 0; }
+  try {
+    if (!lume_glass::WallpaperCache::SetWallpaper(monitor,path,cover!=0,(std::min)(durationMs,1500UL))) return 0;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    for (auto& entry:g_glasses) entry.second->wake->Notify();
+    return 1;
+  } catch (...) { return 0; }
+}
+extern "C" __declspec(dllexport) int __cdecl LumeMaterialSetWallpaper(const RECT* monitor,const wchar_t* path,int cover) {
+  return LumeMaterialFadeWallpaper(monitor,path,cover,0);
 }

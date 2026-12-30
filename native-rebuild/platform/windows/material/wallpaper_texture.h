@@ -16,7 +16,6 @@ class WallpaperCache {
         std::wstring path;
         bool cover;
         DWORD fadeMs;
-        std::chrono::steady_clock::time_point published = std::chrono::steady_clock::now();
         std::atomic<bool> retired{false};
         Still(RECT bounds, const wchar_t* file, bool fill, DWORD fade)
             : monitor(bounds), path(file), cover(fill), fadeMs(fade) {}
@@ -36,14 +35,17 @@ public:
     struct Frame {
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
         float FadeProgress() const {
-            if (!still || !still->fadeMs) return 1.f;
-            const auto elapsed = std::chrono::steady_clock::now() - still->published;
-            return (std::min)(1.f, std::chrono::duration<float, std::milli>(elapsed).count() / still->fadeMs);
+            if (!fadeMs) return 1.f;
+            const auto elapsed = std::chrono::steady_clock::now() - readyAt;
+            const float t = std::clamp(std::chrono::duration<float, std::milli>(elapsed).count() / fadeMs, 0.f, 1.f);
+            return t * t * (3.f - 2.f * t);
         }
 
     private:
         friend class WallpaperCache;
         std::once_flag load;
+        DWORD fadeMs = 0;
+        std::chrono::steady_clock::time_point readyAt{};
         const WallpaperCache* cache = nullptr;
         ID3D11Device* device = nullptr; // Identity only; the view retains its device.
         RECT monitor{}, desktop{};
@@ -129,8 +131,14 @@ public:
             description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
             const D3D11_SUBRESOURCE_DATA data{pixels.bgra.data(), pixels.width * 4u, 0};
             Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
-            if (SUCCEEDED(device->CreateTexture2D(&description, &data, &texture)))
-                device->CreateShaderResourceView(texture.Get(), nullptr, frame->view.GetAddressOf());
+            if (SUCCEEDED(device->CreateTexture2D(&description, &data, &texture)) &&
+                SUCCEEDED(device->CreateShaderResourceView(texture.Get(), nullptr, frame->view.GetAddressOf()))) {
+                // Start after decoding. Only replacements have an outgoing frame to blend.
+                BOOL animations = TRUE;
+                SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+                if (animations) frame->fadeMs = source ? source->fadeMs : 260;
+                frame->readyAt = std::chrono::steady_clock::now();
+            }
         });
         return frame->view ? frame : nullptr;
     }

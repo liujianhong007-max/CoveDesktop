@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 namespace lume::platform::windows {
-enum class TrayAction { Open, OpenDiagnostics, ExportDiagnostics, Exit };
+enum class TrayAction { Open, OpenDiagnostics, ExportDiagnostics, Exit, WallpaperPerformance };
 std::optional<TrayAction> MapTrayCommand(UINT command);
 class ApplicationTray final {
 public:

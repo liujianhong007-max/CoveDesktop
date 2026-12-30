@@ -15,6 +15,7 @@ constexpr const wchar_t* kTrayClass = lume::window_ids::TrayClass;
 std::optional<TrayAction> MapTrayCommand(UINT command) {
     if (command == 1) return TrayAction::Open;
     if (command == 2) return TrayAction::Exit;
+    if (command == 4) return TrayAction::WallpaperPerformance;
     if (command == 3) return TrayAction::ExportDiagnostics;
     return std::nullopt;
 }
@@ -98,7 +99,7 @@ LRESULT CALLBACK ApplicationTray::WindowProc(HWND hwnd,UINT message,WPARAM wpara
         else if(lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) {
             POINT point{}; GetCursorPos(&point); SetForegroundWindow(hwnd);
             const UINT result=LumeWidgetMenu::ShowItems(hwnd,point,
-                {{L"打开泊岸桌面",1},{L"导出诊断报告",3},{L"",0},{L"退出泊岸桌面",2}},true,LumeWidgetMenu::Scope::Application);
+                {{L"打开泊岸桌面",1},{L"壁纸性能",4},{L"导出诊断报告",3},{L"",0},{L"退出泊岸桌面",2}},true,LumeWidgetMenu::Scope::Application);
             PostMessageW(hwnd,WM_NULL,0,0);
             if (self->handler_) {
                 if (const auto action = MapTrayCommand(result)) self->handler_(*action);

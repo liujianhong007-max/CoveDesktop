@@ -2,7 +2,7 @@
 #include "dock_genie_packet.h"
 #include <windowsx.h>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_3.h>
 #include <dcomp.h>
 #include <dwmapi.h>
 #include <d3dcompiler.h>
@@ -77,7 +77,9 @@ float4 ps(Vertex v) : SV_TARGET {
     float2 size=lerp(windowRect.zw,iconRect.zw,ease(progress));
     float radius=min(8.0,min(size.x,size.y)*.15);
     float2 q=abs((v.uv-.5)*size)-size*.5+radius;
-    float mask=saturate(.5-(length(max(q,0))+min(max(q.x,q.y),0)-radius));
+    // Pixel footprint changes as the window bends into the Dock.
+    float sd=length(max(q,0))+min(max(q.x,q.y),0)-radius;
+    float mask=saturate(.5-sd/max(1.0,fwidth(sd)));
     if (zoom<.5) mask*=1-ease((progress-.86)/.14);
     return float4(picture.Sample(linearClamp,v.uv).rgb*mask,mask);
 }
@@ -125,6 +127,13 @@ struct Renderer::Impl {
         if (state) InterlockedExchange(&state->rendererWindow,0);
         playing.clear();
         if (receiver) DestroyWindow(receiver);
+    }
+    static constexpr UINT_PTR IdleTrim = 32;
+    void Finished() {
+        if (!playing.empty()) return;
+        context->ClearState();
+        // Coalesce bursts. Keep compiled shaders and the device warm for the next click.
+        SetTimer(receiver,IdleTrim,5000,nullptr);
     }
     bool Device() {
         D3D_FEATURE_LEVEL level{};
@@ -240,11 +249,22 @@ struct Renderer::Impl {
         a->start=Clock::now();
         const auto hwnd=a->ghost;
         playing.push_back(std::move(a));
+        KillTimer(receiver,IdleTrim);
         return hwnd;
     }
     static LRESULT CALLBACK Receive(HWND hwnd,UINT message,WPARAM w,LPARAM l) {
         if (message==WM_NCCREATE) SetWindowLongPtrW(hwnd,GWLP_USERDATA,
             reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
+        if (message==WM_TIMER && w==IdleTrim) {
+            KillTimer(hwnd,IdleTrim);
+            auto* self=reinterpret_cast<Impl*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+            ComPtr<IDXGIDevice3> gpu;
+            if(self && self->playing.empty() && SUCCEEDED(self->device.As(&gpu))) {
+                self->context->Flush();
+                gpu->Trim();
+            }
+            return 0;
+        }
         if (message==CancelPlayback) {
             auto* self=reinterpret_cast<Impl*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
             if (self) {
@@ -252,7 +272,7 @@ struct Renderer::Impl {
                 list.erase(std::remove_if(list.begin(),list.end(),[&](const auto& a) {
                     return a->source==reinterpret_cast<HWND>(w) && a->ghost==reinterpret_cast<HWND>(l);
                 }),list.end());
-                if (list.empty()) self->context->ClearState();
+                self->Finished();
             }
             return 0;
         }
@@ -286,6 +306,9 @@ void Renderer::Frame() {
         if (!IsWindow(a->ghost)) return true;
         if (a->lastFrame==Clock::time_point{}) {
             const float t=std::chrono::duration<float,std::milli>(now-a->start).count()/a->duration;
+            // Submit already presented frame zero. Do not queue an identical frame
+            // during the same dispatch cycle before the first compositor tick.
+            if (now-a->start<std::chrono::milliseconds(1)) return false;
             if (!impl_->Draw(*a,std::clamp(t,0.f,1.f))) return true;
             if (t<1) return false;
             if (a->motion!=Motion::Minimize && a->motion!=Motion::Close &&
@@ -304,6 +327,6 @@ void Renderer::Frame() {
         InterlockedIncrement(&impl_->state->dockCompleted);
         return true;
     }),plays.end());
-    if (plays.empty()) impl_->context->ClearState();
+    impl_->Finished();
 }
 }

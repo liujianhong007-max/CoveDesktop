@@ -77,6 +77,7 @@
 #include <utility>
 #include <type_traits>
 
+#include "platform/windows/wallpaper_performance.h"
 namespace lume::shell {
 using namespace platform::windows;
 namespace {
@@ -578,6 +579,14 @@ struct DesktopApplication::State {
             [this](const std::wstring& message){
                 if(!applicationSettings.HasWork()) {
                     const auto settings=applicationSettings.Preferences();
+                    if(requestedPolicy) {
+                        if(settings.performanceSettings!=*requestedPolicy && diagnosticTray && !exiting) {
+                            const bool en=settings.language=="en";
+                            diagnosticTray->ShowNotice(en?L"Wallpaper performance":L"壁纸性能",
+                                en?L"Could not save settings. Please try again.":L"播放策略未保存，请重试。");
+                        }
+                        requestedPolicy.reset();
+                    }
                     window.SetInterfaceScale(settings.interfaceScale);
                     SetGamePreferences(settings);
                 }
@@ -1469,6 +1478,27 @@ struct DesktopApplication::State {
         // The self-check notice (and the hidden legacy diagnostics notice).
         case TrayAction::OpenDiagnostics:openDiagnosticsOnNext=true;Open(ManagerPage::ApplicationSettings);break;
         case TrayAction::ExportDiagnostics:CreateReport({});break;
+        case TrayAction::WallpaperPerformance:{
+            if(exiting||!diagnosticTray||performanceDialogOpen)break;
+            const auto before=applicationSettings.Preferences();
+            const bool en=before.language=="en";
+            performanceDialogOpen=true;
+            const auto changed=WallpaperPerformanceDialog(before.performanceSettings,en)
+                .Show(instance,visible?window.Handle():diagnosticTray->Window());
+            performanceDialogOpen=false;
+            if(!changed||exiting||*changed==before.performanceSettings)break;
+            if(applicationSettings.HasWork()||applicationSettings.PerformanceSettings()!=before.performanceSettings){
+                diagnosticTray->ShowNotice(en?L"Settings changed":L"设置有更新",
+                    en?L"Please reopen wallpaper performance.":L"请重新打开壁纸性能后再应用。");
+                break;
+            }
+            ui::ApplicationSettingsPageCommand cmd;
+            cmd.action=ui::ApplicationSettingsAction::PerformanceSettings;
+            cmd.performanceSettings=*changed;
+            requestedPolicy=*changed;
+            if(const auto reply=applicationSettings.HandlePage(cmd,diagnosticTray->Window());reply&&visible)Post(*reply);
+            break;
+        }
         case TrayAction::Open:Open(ManagerPage::Home);break;}
     }
     void Dispatch(ui::PageCommand command,bool permissionChecked=false,HWND source=nullptr){
@@ -1655,6 +1685,8 @@ struct DesktopApplication::State {
     DesktopIconsSession desktopIcons;
     TaskbarSession taskbar;
     MinimizeAnimationSession minimize;
+    bool performanceDialogOpen=false;
+    std::optional<application_settings::Preferences::PerformanceSettings> requestedPolicy;
     ApplicationSettingsSession applicationSettings;
     WallpaperSession wallpaper;
     MusicBackgroundSession musicBackground;
