@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace lume::application_settings {
-inline constexpr char CurrentVersion[] = "1.1.7.33";
+inline constexpr char CurrentVersion[] = "1.1.7.34";
 inline constexpr char NativeRuntime[] = "native-win32";
 inline constexpr char NativeChannel[] = "cove-x64";
 inline constexpr char ManifestUrl[] = "https://raw.githubusercontent.com/liujianhong007-max/CoveDesktop/main/updates.json";

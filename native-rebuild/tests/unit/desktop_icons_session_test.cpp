@@ -99,6 +99,18 @@ int main(int argc, char** argv) {
     Fixture fixture;
     Files files;
     const auto discover = [&] { return std::vector<DesktopIconsTarget>{fixture.target}; };
+    {
+        Files legacy;
+        legacy.data["icons.json"] = R"({"version":1,"enabled":true,"enableAutoHide":false,"autoHideDelay":5,"showIconsOnAnyInput":true,"manuallyHidden":true,"fullyHidden":true})";
+        shell::DesktopIconsSession session(GetModuleHandleW(nullptr), "icons.json", {}, &legacy, discover);
+        Check(session.Restore() && !IsWindowVisible(fixture.target.list), "restore legacy full and manual hide");
+        const auto reply = session.HandlePage(ui::PageCommand::IconsFullyHiddenOff);
+        Check(reply && Json(*reply)["saved"] == true && Json(*reply)["manuallyHidden"] == false &&
+              IsWindowVisible(fixture.target.list), "full off restores desktop even with prior manual hide");
+        Check(nlohmann::json::parse(legacy.data.at("icons.json"))["manuallyHidden"] == false,
+              "old manual hide does not return at the next startup");
+        Check(session.Shutdown(), "legacy fixture shutdown");
+    }
     unsigned notices = 0;
     const auto owner = GetCurrentThreadId();
     const auto notify = [&](const std::wstring& message, bool) {

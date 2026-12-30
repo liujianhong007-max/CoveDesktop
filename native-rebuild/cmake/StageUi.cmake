@@ -17,6 +17,8 @@ foreach(relative IN LISTS previous_ui_files)
     file(REMOVE "${UI_DESTINATION}/${relative}")
   endif()
 endforeach()
+# The live wallpaper renderer and its unused poster were retired in 34.
+file(REMOVE "${UI_DESTINATION}/assets/cove/pulse.jpg")
 # A former build-time extractor lived at this path; never ship it as page code.
 file(REMOVE "${UI_DESTINATION}/extract-reference.mjs")
 # Local browser mockup uses a development-only wallpaper route.

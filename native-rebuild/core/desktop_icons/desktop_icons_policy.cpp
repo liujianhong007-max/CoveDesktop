@@ -16,9 +16,9 @@ bool Policy::Configure(const Preferences& preferences) noexcept {
     if (!Valid(preferences)) return false;
     preferences_ = preferences;
     if (!preferences.enabled) Detached();
-    // Transfer an existing hide without briefly showing the icons. A previous
-    // manual hide must outlive full hiding, including across Explorer restarts.
-    else if (preferences.fullyHidden && AutoHidden()) hiddenBy_ = Owner::Full;
+    // Transfer ownership without flashing the icons. Leaving full mode
+    // releases our hide unless the caller explicitly retains the manual one.
+    else if (preferences.fullyHidden && (AutoHidden() || hiddenBy_ == Owner::Manual)) hiddenBy_ = Owner::Full;
     else if (!preferences.fullyHidden && FullyHidden() && preferences.manuallyHidden) hiddenBy_ = Owner::Manual;
     return true;
 }

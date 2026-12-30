@@ -312,7 +312,8 @@ struct DesktopIconsRuntime::Impl {
         if (!pending) return;
         auto next = pending->preferences;
         // A page setting change cannot overwrite a newer manual click saved by the worker.
-        next.manuallyHidden = preferences.manuallyHidden;
+        next.manuallyHidden = preferences.fullyHidden && !next.fullyHidden
+            ? false : preferences.manuallyHidden;
         const bool saved = !Cancelled() && next.enabled && desktop_icons::Valid(next) && SaveConfiguration(next);
         Publish();
         pending->completed.set_value(saved);

@@ -97,12 +97,12 @@ try {
     assert.ok(box.width>200 && box.x+box.width<=viewport.width+1);
     await page.waitForFunction(()=>document.querySelector('.cv-scene img').naturalWidth>0);
     await page.screenshot({path:path.join(output,'studio-'+viewport.width+'.png')});
-    for(const i of [1,2,0]){
+    for(const i of [1,0]){
       await page.locator('label[for="cv-tab-'+i+'"]').click();
-      assert.equal(await page.locator('.cv-list:visible button').count(),[3,4,2][i]);
+      assert.equal(await page.locator('.cv-list:visible button').count(),[4,2][i]);
     }
-    await page.locator('[data-studio-id="aurora"]').click({timeout:3000});
-    assert.ok(await page.evaluate(()=>harness.commands.some(c=>c.action==='studio'&&c.id==='aurora'&&c.display==='2')));
+    await page.locator('[data-studio-id="lake"]').click({timeout:3000});
+    assert.ok(await page.evaluate(()=>harness.commands.some(c=>c.action==='studio'&&c.id==='lake'&&c.display==='2')));
     console.log(viewport.width,'two screens, studio cards and command passed');
     await page.close();
   }

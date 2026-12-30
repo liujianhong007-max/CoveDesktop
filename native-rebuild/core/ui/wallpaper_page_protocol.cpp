@@ -57,6 +57,8 @@ std::optional<WallpaperPageCommand> ParseWallpaperPageJson(std::wstring_view inp
             if(!value.contains("id")||!value["id"].is_string())return {};
             command.id=value["id"].get<std::string>();
             if(!ValidWallpaperId(command.id))return {};
+            if(command.action==WallpaperAction::Studio && command.id!="alpine" && command.id!="lake" &&
+               command.id!="glacier" && command.id!="desert" && command.id!="sunset" && command.id!="lights")return {};
         }
         if(hasDisplay) {
             if(!value.contains("display")||!value["display"].is_string())return {};

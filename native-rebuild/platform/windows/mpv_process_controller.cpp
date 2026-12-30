@@ -4,7 +4,6 @@
 #include "platform/windows/diagnostics/runtime_log.h"
 
 #include "platform/windows/wallpaper/static_image.h"
-#include "platform/windows/wallpaper/live_scene.h"
 #include "platform/windows/wallpaper/wallpaper_pipe.h"
 #include "vendor/nlohmann/json.hpp"
 #include <psapi.h>
@@ -147,22 +146,13 @@ LRESULT CALLBACK WallpaperHostProcedure(HWND window, UINT message, WPARAM wparam
     if (message == WM_NCHITTEST) return HTTRANSPARENT;
     if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (message == WM_ERASEBKGND) return 1;
-    if(message==WM_NCDESTROY)live::Clear(window);
-    if(message==WM_TIMER&&wparam==live::Timer){
-        if(auto* scene=live::Get(window);scene&&scene->playing)InvalidateRect(window,nullptr,FALSE);
-        return 0;
-    }
     if (const auto* image = HostImage(window)) {
         if (message == WM_PAINT) {
             PAINTSTRUCT paint{};
             if (const auto dc = BeginPaint(window, &paint)) {
                 RECT client{};
                 GetClientRect(window, &client);
-                bool painted=false;
-                if(auto* scene=live::Get(window)){
-                    try{painted=scene->Paint(window,dc,client);}catch(...){live::Clear(window);}
-                }
-                if(!painted)wallpaper::PaintStaticImage(dc, client, *image);
+                wallpaper::PaintStaticImage(dc, client, *image);
                 EndPaint(window, &paint);
             }
             return 0;
@@ -454,7 +444,6 @@ struct MpvProcessController::Impl {
     }
 
     void ShowNative(Player& player) {
-        live::Configure(player.host,player.media,player.paused);
         SetWindowLongPtrW(player.host, GWLP_USERDATA,
                           reinterpret_cast<LONG_PTR>(player.image.get()));
         InvalidateRect(player.host, nullptr, FALSE);
@@ -1134,7 +1123,6 @@ bool MpvProcessController::Command(std::uint64_t id, lume::wallpaper::MpvCommand
         return impl_->Fail("MPV_COMMAND_INVALID");
     const bool pause = command == lume::wallpaper::MpvCommand::Pause;
     if (player->Native()) {
-        live::Pause(player->host,pause);
         player->paused = pause;
         return true;
     }
@@ -1305,7 +1293,6 @@ bool MpvProcessController::EnsurePlayback(std::uint64_t id, bool paused) {
     const auto display = impl_->FindDisplay(id);
     if (!display || !impl_->Attach(*player, *display)) return false;
     if (player->Native()) {
-        live::Pause(player->host,paused);
         player->paused = paused;
         return impl_->RefitNative(*player, player->cover, false);
     }

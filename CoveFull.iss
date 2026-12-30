@@ -38,6 +38,8 @@ Source: "{#WebSetup}"; Flags: dontcopy
 Source: "{#PackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
+Type: files; Name: "{app}\ui\assets\cove\pulse.jpg"; Check: IsRetiredPoster('ui')
+Type: files; Name: "{app}\ui-recovery\assets\cove\pulse.jpg"; Check: IsRetiredPoster('ui-recovery')
 Type: files; Name: "{app}\wallpaper-runtime\VALIDATION-ONLY.txt"; Check: IsPreviousNotice
 
 [Icons]
@@ -119,6 +121,16 @@ begin
   Key := 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   Result := (RegQueryStringValue(HKLM32,Key,'pv',Version) or RegQueryStringValue(HKCU,Key,'pv',Version))
     and (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+function IsRetiredPoster(Folder: String): Boolean;
+var
+  Path: String;
+begin
+  Path := ExpandConstant('{app}\') + Folder + '\assets\cove\pulse.jpg';
+  Result := False;
+  if FileExists(Path) then
+    Result := CompareText(GetSHA256OfFile(Path), '5E25732777FDCED9C1EDF8816CE1CF44FCFDCFAC36E38DEE4870AA2DEF870231') = 0;
 end;
 
 function IsPreviousNotice: Boolean;

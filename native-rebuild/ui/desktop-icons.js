@@ -28,7 +28,7 @@ export function desktopIconsNotice(state,{previousStatus,hasInlineStatus=false}=
 }
 function modeHint(p){
   if(!p.enabled)return t('开启图标隐藏后，可双击桌面空白处切换。选择始终隐藏会同时启用此功能。','Enable icon hiding to use double-click. Always hide also enables this feature.');
-  if(p.fullyHidden)return t('双击或移动鼠标不会显示图标。关闭此选项可恢复原来的隐藏方式。','Double-clicks and input leave icons hidden. Turn this off to resume your previous mode.');
+  if(p.fullyHidden)return t('双击或移动鼠标不会显示图标。关闭后解除手动隐藏，恢复双击切换。','Double-clicks and input leave icons hidden. Turn this off to clear manual hiding and resume double-click toggling.');
   return t('双击桌面空白处可显示或隐藏图标，也可以设置空闲后自动隐藏。','Double-click the desktop to show or hide icons, or hide them automatically when idle.');
 }
 export function desktopIconsPage(state,tab='settings') {

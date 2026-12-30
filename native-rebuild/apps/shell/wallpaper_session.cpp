@@ -789,6 +789,9 @@ struct WallpaperSession::Impl {
             ids.insert(item.id);
         }
         if(libraryDirty)for(const auto& entry:library.Items()) {
+            // Keep legacy files on disk for existing display selections.
+            if(entry.item.id=="custom-cove-tide" || entry.item.id=="custom-cove-aurora" ||
+               entry.item.id=="custom-cove-pulse")continue;
             std::error_code ec;
             Json record={{"id",entry.item.id},{"title",entry.item.title},{"kind",Kind(entry.item.kind)},
                 {"thumbnail",entry.item.thumbnailUrl},{"url",Url(entry)},{"bytes",entry.item.sizeBytes},
@@ -1236,7 +1239,6 @@ struct WallpaperSession::Impl {
         // Only packaged assets are accepted. The webview never supplies a path or URL.
         static const std::map<std::string,std::string> names{
             {"alpine","远山"},{"lake","镜湖"},{"glacier","冰川银河"},{"desert","沙海星河"},
-            {"tide","潮汐时刻"},{"aurora","极光海湾"},{"pulse","流萤频谱"},
             {"sunset","晴日海岸"},{"lights","极夜光幕"}};
         const auto found=names.find(command.id);
         if(found==names.end()){error="WALLPAPER_IMPORT_PATH";Publish();return;}

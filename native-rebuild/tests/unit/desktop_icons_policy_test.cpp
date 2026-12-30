@@ -65,6 +65,10 @@ void CheckFullHiding() {
     Check(manual.Configure(full) && manual.Configure(normal) && manual.Tick(o) == Change::None,
           "mode switching does not take ownership away from a manual hide");
 
+    normal.manuallyHidden = false;
+    Check(manual.Configure(full) && manual.Configure(normal) &&
+          manual.Tick(o) == Change::RestoreFully, "explicit full off clears earlier manual hide");
+
     full.manuallyHidden = normal.manuallyHidden = false;
     full.showIconsOnAnyInput = normal.showIconsOnAnyInput = false;
     Policy idle(normal);

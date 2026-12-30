@@ -42,7 +42,7 @@ void Panel(){
 }
 void Material(){
     const RECT r{0,0,220,140};
-    const wchar_t* file=L"ui\\assets\\cove\\pulse.jpg";
+    const wchar_t* file=L"ui\\assets\\cove\\lake.jpg";
     assert(GetFileAttributesW(file)!=INVALID_FILE_ATTRIBUTES);
     auto dll=LoadLibraryW(L".\\LumeGlass.dll");
     assert(dll);

@@ -2,9 +2,6 @@ import {escapeHTML as h} from './dom.js';
 import {t} from './localization.js';
 
 const scenes=[
- ['tide','潮汐时刻','Tidal light','随时间变色 · 鼠标视差','Daylight · pointer'],
- ['aurora','极光海湾','Aurora bay','星光 · 鼠标视差','Starlight · pointer'],
- ['pulse','流萤频谱','Firefly pulse','跟随系统音乐律动','Reacts to audio output'],
  ['alpine','远山','Highlands','风景摄影','Landscape'],
  ['lake','镜湖','Mirror lake','风景摄影','Landscape'],
  ['glacier','冰川银河','Glacier stars','星空摄影','Night sky'],
@@ -14,7 +11,7 @@ const scenes=[
 ];
 export function dailyIndex(now=new Date()){
   const d=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000;
-  return 3+(d%4+4)%4;
+  return (d%4+4)%4;
 }
 export function studio(state,busy){
   const displays=state.wallpaper.displays;
@@ -26,7 +23,7 @@ export function studio(state,busy){
       ${today?`<span class="cv-kicker">${t('今日推荐','Today')}</span>`:''}
       <span class="cv-scene-name">${t(zh,en)}<small>${t(detail,info)}</small></span><span class="cv-apply" aria-hidden="true">${used?'✓':'↗'}</span></button>`;
   };
-  const groups=[[t('实时互动','Interactive'),0,3],[t('风景摄影','Photography'),3,7],[t('循环视频','Loops'),7,9]];
+  const groups=[[t('风景摄影','Photography'),0,4],[t('循环视频','Loops'),4,6]];
   return `<section class="cv-studio" aria-label="${t('泊岸精选','Cove collection')}">
     <header><strong>${t('泊岸精选','Cove collection')}</strong>
     <label>${t('点击应用至','Apply to')} <select data-cove-screen aria-label="${t('选择显示器','Display')}">

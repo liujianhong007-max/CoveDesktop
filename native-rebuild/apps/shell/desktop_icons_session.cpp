@@ -101,7 +101,8 @@ struct DesktopIconsSession::Impl {
     bool Apply(desktop_icons::Preferences next) {
         const auto before = runtime.Snapshot();
         const auto previous = before.running ? before.preferences : preferences;
-        next.manuallyHidden = previous.manuallyHidden;
+        next.manuallyHidden = previous.fullyHidden && !next.fullyHidden
+            ? false : previous.manuallyHidden;
         applying = true;
         bool saved = false;
         if (next.enabled) {

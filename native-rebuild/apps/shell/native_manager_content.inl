@@ -26,6 +26,14 @@ NativeScreen DesktopApplication::State::BuildNative(Pane pane){
         const bool on=it->get<bool>();
         rows.emplace_back(R::Switch,name,note,[this,on,enable,disable]{Dispatch(on?disable:enable);},on,detail);
     };
+    auto alwaysHide=[&](const Json& state,R::Run detail={}){
+        const bool on=state.value("enabled",false)&&state.value("fullyHidden",false);
+        const auto hint=on?L"已锁定隐藏 · 关闭后恢复双击切换":
+            state.value("enabled",false)?L"可双击桌面空白处切换":L"仅隐藏 Windows 图标，保留桌面收纳";
+        rows.emplace_back(R::Switch,L"始终隐藏桌面图标",hint,[this,on]{
+            Dispatch(on?C::IconsFullyHiddenOff:C::IconsFullyHiddenOn);
+        },on,detail);
+    };
     auto warn=[&](const Json& j){
         if(j.contains("error")&&j["error"].is_string()&&!j["error"].get_ref<const std::string&>().empty())
             rows.emplace_back(R::Info,L"操作提示",Wide(j["error"].get<std::string>()));
@@ -34,13 +42,13 @@ NativeScreen DesktopApplication::State::BuildNative(Pane pane){
     const auto policy=[this]{Tray(TrayAction::WallpaperPerformance);};
     if(pane==Pane::Home){
         advanced(M::Home,L"完整管理器");
-        rows.emplace_back(R::Hero,L"泊岸桌面",L"探索壁纸和互动场景   ›",go(Pane::Wallpaper));
+        rows.emplace_back(R::Hero,L"泊岸桌面",L"浏览照片和动态壁纸   ›",go(Pane::Wallpaper));
         rows.back().art=L"lake";
         group(L"桌面管理");
         toggle(read(dock.State()),"enabled",L"Dock 栏",C::DockEnable,C::DockDisable,L"启动台与运行中的应用",go(Pane::Dock));
         toggle(read(dynamicIsland.State()),"enabled",L"灵动岛",C::IslandEnable,C::IslandDisable,L"音乐、待办与通知",go(Pane::Island));
         toggle(read(organizer.State()),"enabled",L"桌面收纳",C::OrganizerEnable,C::OrganizerDisable,L"图标、文件与分类",go(Pane::Organizer));
-        toggle(read(desktopIcons.State()),"enabled",L"图标隐藏",C::IconsEnable,C::IconsDisable,L"双击桌面空白处切换",go(Pane::Icons));
+        alwaysHide(read(desktopIcons.State()),go(Pane::Icons));
         group(L"个性化");
         link(L"桌面组件",L"选择时间、天气、日历和其他组件",go(Pane::Widgets));
         link(L"布局方案",L"切换主屏布局或撤回上一次调整",go(Pane::Layouts));
@@ -87,8 +95,7 @@ NativeScreen DesktopApplication::State::BuildNative(Pane pane){
         group(L"泊岸精选   ·   点击应用到当前显示器");
         struct Art{const char* id;const wchar_t* title;const wchar_t* genre;const wchar_t* file;};
         for(const Art& pic:std::initializer_list<Art>{
-             {"tide",L"潮汐时刻",L"实时 · 日夜",L"tide"},{"aurora",L"极光海湾",L"实时 · 视差",L"aurora"},
-             {"pulse",L"流萤频谱",L"实时 · 音乐",L"pulse"},{"alpine",L"远山",L"摄影",L"alpine"},
+             {"alpine",L"远山",L"摄影",L"alpine"},
              {"lake",L"镜湖",L"摄影",L"lake"},{"glacier",L"冰川银河",L"摄影",L"glacier"},
              {"desert",L"沙海星河",L"摄影",L"desert"},{"sunset",L"晴日海岸",L"动态视频",L"tide"},
              {"lights",L"极夜光幕",L"动态视频",L"aurora"}}){
@@ -212,8 +219,8 @@ NativeScreen DesktopApplication::State::BuildNative(Pane pane){
         link(L"Dock 栏",L"管理常用应用和运行窗口",go(Pane::Dock));
     }else if(pane==Pane::Icons){
         advanced(M::Icons);const auto j=read(desktopIcons.State());warn(j);
-        toggle(j,"enabled",L"图标隐藏",C::IconsEnable,C::IconsDisable,L"双击桌面空白处切换");
-        toggle(j,"fullyHidden",L"完全隐藏",C::IconsFullyHiddenOn,C::IconsFullyHiddenOff);
+        toggle(j,"enabled",L"管理 Windows 桌面图标",C::IconsEnable,C::IconsDisable,L"桌面收纳框可在「桌面收纳」单独关闭");
+        alwaysHide(j);
         toggle(j,"enableAutoHide",L"自动隐藏",C::IconsAutoHideOn,C::IconsAutoHideOff);
         toggle(j,"showIconsOnAnyInput",L"键盘或鼠标输入时显示",C::IconsRestoreOn,C::IconsRestoreOff);
     }else{
@@ -233,7 +240,7 @@ NativeScreen DesktopApplication::State::BuildNative(Pane pane){
         link(L"外观、语言与存储",L"",more(M::ApplicationSettings));
         group(L"支持");
         link(L"导出诊断报告",L"",[this]{Tray(TrayAction::ExportDiagnostics);});
-        link(L"关于泊岸桌面",L"1.1.7.33   ·   检查更新",more(M::About));
+        link(L"关于泊岸桌面",L"1.1.7.34   ·   检查更新",more(M::About));
     }
     return view;
 }
