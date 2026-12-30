@@ -78,6 +78,7 @@
 #include <type_traits>
 
 #include "platform/windows/wallpaper_performance.h"
+#include "platform/windows/cove_manager.h"
 namespace lume::shell {
 using namespace platform::windows;
 namespace {
@@ -1114,6 +1115,15 @@ struct DesktopApplication::State {
     void Wake(){if(thread)PostThreadMessageW(thread,lume::window_ids::ShellWakeMessage,0,0);}
     void RecordDiagnosticMessage(std::string_view bytes) {diagnosticOperations.Record(bytes);}
     void Post(const std::wstring& message){
+        if(GetCurrentThreadId()==thread && native.Handle() && !exiting){
+            // Avoid waking the manager for clocks, music positions and unrelated download progress.
+            const auto p=native.Current();
+            if((p==Pane::Wallpaper&&message.find(L"wallpaper-state")!=std::wstring::npos)||
+               (p==Pane::Settings&&message.find(L"application-settings")!=std::wstring::npos)||
+               (p==Pane::Taskbar&&message.find(L"taskbar-state")!=std::wstring::npos)||
+               (p==Pane::Widgets&&message.find(L"\"enabled\"")!=std::wstring::npos&&message.size()<16384))
+                native.Refresh();
+        }
         TraceState(message);
         bool newEvent=false;
         bool mismatchChanged=false;
@@ -1457,17 +1467,49 @@ struct DesktopApplication::State {
         ReminderStatus();
         PostDiagnosticsState();
     }
+    NativeScreen BuildNative(Pane pane);
+    bool PresentNative(Pane pane){
+        if(exiting||visible||opening||window.Handle()||(!diagnosticTray&&!options.verificationOwnsReopen)||(options.verification&&!options.verificationNativeManager)||
+            applicationSettings.Preferences().language=="en")return false;
+        managerClosedAt=0;
+        return native.Show(instance,pane,[this](Pane target){return BuildNative(target);});
+    }
     void Open(ManagerPage page){
+        if(!exiting&&!visible&&!opening&&GetCurrentThreadId()==thread){
+            std::optional<Pane> pane;
+            switch(page){
+            case ManagerPage::Home:pane=Pane::Home;break;
+            case ManagerPage::Dock:pane=Pane::Dock;break;
+            case ManagerPage::TopBar:pane=Pane::Menu;break;
+            case ManagerPage::Icons:pane=Pane::Icons;break;
+            case ManagerPage::Taskbar:pane=Pane::Taskbar;break;
+            case ManagerPage::DynamicIsland:if(islandSettingsSection.empty())pane=Pane::Island;break;
+            case ManagerPage::LocalWallpaper:pane=Pane::Wallpaper;break;
+            case ManagerPage::WidgetGallery:pane=Pane::Widgets;break;
+            case ManagerPage::ApplicationSettings:if(!openDiagnosticsOnNext)pane=Pane::Settings;break;
+            case ManagerPage::Organizer:pane=Pane::Organizer;break;
+            default:break;
+            }
+            if(pane&&PresentNative(*pane))return;
+        }
+        OpenWeb(page);
+    }
+    void OpenWeb(ManagerPage page){
         if(exiting||(!options.radialVisible&&page==ManagerPage::Radial)||(!options.minimizeVisible&&page==ManagerPage::MinimizeAnimation))return;
         if(page==ManagerPage::Music&&!BuiltInMusicEnabled())return;
+        if(native.Handle()){
+            returnToNative=native.Current();
+            native.Close();
+        }
         navigation=page;
         if(visible){window.Present();Navigate();}
         else {opening=true;Wake();}
     }
-    void CloseManager(){materialPermission.Cancel();radial.CancelCapture();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});window.RequestClose();}
+    void CloseManager(){returnToNative.reset();native.Close();materialPermission.Cancel();radial.CancelCapture();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});window.RequestClose();}
     void Exit(){
         if(exiting)return;
         if(ownedCat){DWORD pid=0;const auto h=CatWindow(&pid);if(h&&pid==ownedCat)PostMessageW(h,WM_CLOSE,0,0);}
+        returnToNative.reset();native.Close();
         exiting=true;materialPermission.Cancel();updateNotifications.Shutdown();applicationSettings.SetUpdateObserver({});reminders.Shutdown();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});
         // WM_QUIT also unwinds a native editor, which reposts it to the page loop.
         if(window.Handle())window.RequestClose();else {awaitingQuit=true;PostQuitMessage(0);}
@@ -1484,7 +1526,7 @@ struct DesktopApplication::State {
             const bool en=before.language=="en";
             performanceDialogOpen=true;
             const auto changed=WallpaperPerformanceDialog(before.performanceSettings,en)
-                .Show(instance,visible?window.Handle():diagnosticTray->Window());
+                .Show(instance,native.Handle()?native.Handle():visible?window.Handle():diagnosticTray->Window());
             performanceDialogOpen=false;
             if(!changed||exiting||*changed==before.performanceSettings)break;
             if(applicationSettings.HasWork()||applicationSettings.PerformanceSettings()!=before.performanceSettings){
@@ -1602,7 +1644,7 @@ struct DesktopApplication::State {
             options.initialLoginCallback.clear();Open(ManagerPage::Account);
         }
         int result=0;
-        bool showManager=!options.startHidden||opening;
+        bool showManager=opening||(!options.startHidden&&!native.Handle()&&!PresentNative(Pane::Home));
         do {
             if(showManager) {
                 managerClosedAt=0;
@@ -1622,6 +1664,10 @@ struct DesktopApplication::State {
                 wallpaper.SetManagerOpen(false);
                 account.HandleWallpaper({ui::WallpaperAction::EndStats});
                 if(!options.verification&&!exiting&&canReopen)managerClosedAt=GetTickCount64();
+                if(returnToNative&&!exiting&&!opening&&canReopen){
+                    const auto target=*returnToNative;returnToNative.reset();
+                    PresentNative(target);
+                }
             }
             // WebView Run consumes its own WM_QUIT and releases all COM ownership.
             // Retain this same native composition until its final widget closes.
@@ -1631,7 +1677,7 @@ struct DesktopApplication::State {
             // Opening and drag summaries share the bounded diagnostic frame log.
             if(const auto directory=lume::platform::windows::diag::Directory();!directory.empty())
                 lume::platform::windows::ui_stall::SetLogPath((directory/L"launchpad-frames.log").wstring());
-            while((!exiting||awaitingQuit)&&!opening&&(options.startHidden||lifecycle.HasWork())&&canReopen){
+            while((!exiting||awaitingQuit)&&!opening&&(native.Handle()||options.startHidden||lifecycle.HasWork())&&canReopen){
                 MSG message{};const int got=GetMessageW(&message,nullptr,0,0);
                 if(got<=0){exiting=true;awaitingQuit=false;break;}
                 if(message.message==lume::window_ids::ShellWakeMessage){DrainPendingWork();continue;}
@@ -1639,6 +1685,7 @@ struct DesktopApplication::State {
             }
             showManager=opening;
         }while(!exiting&&opening);
+        native.Close();
         window_layer::balancedPolicy={};
         todos->SetChanged({});
         if(!lifecycle.Shutdown())result=1;
@@ -1720,6 +1767,9 @@ struct DesktopApplication::State {
     std::deque<ui::MusicPageCommand> musicCommands;
     LocalReminderRuntime reminders;
     WebViewPageWindow window;
+    CoveManager native;
+    std::string nativeDisplay;
+    std::optional<Pane> returnToNative;
     std::optional<ManagerPage> navigation;
     ApplicationTray* diagnosticTray=nullptr;
     ULONGLONG lastDiagnosticNotice=0;
@@ -1737,6 +1787,7 @@ struct DesktopApplication::State {
     DiagnosticJobSession diagnosticJobs;
     DesktopServiceLifecycle lifecycle;
 };
+#include "apps/shell/native_manager_content.inl"
 DesktopApplication::DesktopApplication(HINSTANCE instance,DesktopApplicationOptions options):state_(std::make_unique<State>(instance,std::move(options))){}
 DesktopApplication::~DesktopApplication()=default;
 int DesktopApplication::Run(){return state_->Run();}
@@ -1748,8 +1799,8 @@ void DesktopApplication::OnTray(TrayAction action){state_->Tray(action);}
 bool DesktopApplication::ClockRunning()const{return state_->clock->Running();}
 bool DesktopApplication::CalendarRunning()const{return state_->calendar->Running();}
 HWND DesktopApplication::CalendarHandle()const{return state_->calendar.Handle();}
-HWND DesktopApplication::ManagerHandle()const{return state_->window.Handle();}
-bool DesktopApplication::ManagerReady()const{return state_->ready&&state_->window.Handle();}
+HWND DesktopApplication::ManagerHandle()const{return state_->native.Handle()?state_->native.Handle():state_->window.Handle();}
+bool DesktopApplication::ManagerReady()const{return state_->native.Handle()||(state_->ready&&state_->window.Handle());}
 }
 int RunDesktopApplication(HINSTANCE instance){
     const auto launch=lume::platform::windows::CurrentShellLaunch();

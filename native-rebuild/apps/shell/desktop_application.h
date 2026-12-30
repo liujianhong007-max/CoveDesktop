@@ -76,6 +76,7 @@ struct DesktopApplicationOptions {
     bool verification=false;
     // A test host on a private Win32 desktop can drive reopen without Explorer's tray.
     bool verificationOwnsReopen=false;
+    bool verificationNativeManager=false;
     // Keep the retired player available only to its isolated legacy fixtures.
     bool verificationBuiltInMusic=false;
     std::wstring readyScript;

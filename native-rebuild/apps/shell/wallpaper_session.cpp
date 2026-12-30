@@ -1934,6 +1934,11 @@ void WallpaperSession::HandleDroppedFiles(std::vector<std::wstring> paths) {
     });
 }
 std::wstring WallpaperSession::State()const{return impl_->Snapshot();}
+std::wstring WallpaperSession::NativeState()const{
+    // Native views never need the online catalog or the full WebView payload.
+    std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
+    return impl_->snapshot.empty()?std::wstring{}:impl_->Encode(impl_->snapshot,false);
+}
 bool WallpaperSession::IsOfficialId(std::string_view id)const {
     if(!ui::ValidWallpaperId(id)||impl_->stopping)return false;
     std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
