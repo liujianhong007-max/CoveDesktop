@@ -17,7 +17,7 @@ if($LASTEXITCODE -or $commit -notmatch '^[a-f0-9]{40}$'){throw 'Missing release 
 $url="https://cnb.cool/$repo/-/releases/download/$tag/$($file.Name)"
 function Invoke-CoveCNB([string[]]$Command,[int[]]$Allow=@(200,201,204)){
     $text=& $Cli @Command --verbose
-    if($LASTEXITCODE){throw "CNB CLI error for $($Command[1])"}
+    if(!$text){throw "CNB CLI error for $($Command[1])"}
     $res=$text | ConvertFrom-Json
     if($res.status -notin $Allow){throw "CNB $($Command[1]) HTTP $($res.status) $($res.data.errcode)"}
     return $res
