@@ -6,6 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createBridge} from '../bridge.js';
+import {dockPage} from '../dock.js';
+import {initialState} from '../state.js';
 import {validRadialShortcut} from '../radial.js';
 import {validExpandedLayout} from '../expanded-widgets.js';
 
@@ -28,7 +30,8 @@ const dropMessages = ['v1|wallpaper|dropFiles', 'v1|music|dropFiles'];
 const hostAccepts = message => exact.has(message) || numeric.some(({prefix, min, max}) => {
   if (!message.startsWith(prefix)) return false;
   const digits = message.slice(prefix.length);
-  if (!/^(0|[1-9]\d{0,3})$/.test(digits)) return false;
+  // The widest command is no longer four digits. Bound each by its own range.
+  if (digits.length > String(max).length || !/^(0|[1-9]\d*)$/.test(digits)) return false;
   const value = Number(digits);
   if (value < min || value > max) return false;
   if (prefix === 'v1|dock|summonShortcut|') return hostSummonShortcut(value);
@@ -36,14 +39,19 @@ const hostAccepts = message => exact.has(message) || numeric.some(({prefix, min,
 });
 
 // Evaluate the same shortcut predicates as the native host.
-function shortcutPredicate(cpp, pattern) {
+function shortcutPredicate(cpp, pattern, constants = {}) {
   const body = cpp.match(pattern)[1].replace(/const (int|bool|unsigned) /g, 'const ')
     .replace('code / 256', 'Math.trunc(code / 256)');
-  return new Function('code', body);
+  const predicate = new Function(...Object.keys(constants), 'code', body);
+  const values = Object.values(constants);
+  return code => predicate(...values, code);
 }
 const hostRadialShortcut = shortcutPredicate(source, /bool ValidRadialShortcut\(int code\) noexcept \{([\s\S]*?)\n\}/);
 const dockSource = readFileSync(new URL('../../core/dock/dock_model.cpp', import.meta.url), 'utf8');
-const hostSummonShortcut = shortcutPredicate(dockSource, /bool ValidSummonShortcut\(unsigned code\) noexcept \{([\s\S]*?)\n\}/);
+const dockHeader = readFileSync(new URL('../../core/dock/dock_model.h', import.meta.url), 'utf8');
+const winTap = dockHeader.match(/\bconstexpr unsigned WinTapShortcut\s*=\s*(\d+);/);
+assert.ok(winTap, 'native Win tap key code is available');
+const hostSummonShortcut = shortcutPredicate(dockSource, /bool ValidSummonShortcut\(unsigned code\) noexcept \{([\s\S]*?)\n\}/, {WinTapShortcut: Number(winTap[1])});
 
 const pageSends = parts => {
   const sent = [];
@@ -71,14 +79,16 @@ test('numeric ranges agree at and beyond both ends', () => {
     // Per-style settings carry an extra word: v1|spectrum|blocks|barWidth|9.
     const words = prefix.split('|').slice(1, -1);
     if (words[0] === 'radial' || prefix === 'v1|dock|summonShortcut|') continue;  // checked value by value below
+    // Style selectors pass strings. Their wire values are still decimal IDs.
+    const sendValue = value => pageSends([...words, words.at(-1) === 'style' ? String(value) : value]);
     for (const value of [min, max]) {
-      const message=pageSends([...words, value]);
+      const message = sendValue(value);
       if(prefix==='v1|dynamicIsland|expandedLayout|') {
         assert.equal(message!==null,validExpandedLayout(value),prefix+value);
         if(message!==null)assert.equal(hostAccepts(message),true,message);
       } else assert.equal(message,prefix+value,prefix+value);
     }
-    for (const value of [min - 1, max + 1]) assert.equal(pageSends([...words, value]), null, prefix + value);
+    for (const value of [min - 1, max + 1]) assert.equal(sendValue(value), null, prefix + value);
   }
 });
 
@@ -136,13 +146,22 @@ test('settings page controls use the host ranges', () => {
   const expect = (where, prefix, min, max) => found.push({where, prefix, actual: [Number(min), Number(max)]});
   const dock = read('dock.js'), organizer = read('organizer.js'), minimize = read('minimize.js'),
     icons = read('desktop-icons.js'), controls = read('component-settings-commands.js');
-  const dockKey = {'dock-icon-scale': 'iconScale', 'dock-bottom-offset': 'bottomOffset', 'dock-icon-spacing': 'iconSpacing',
-    'dock-position-offset': 'positionOffset', 'dock-reflection-ratio': 'reflectionRatio', 'dock-reflection-transparency': 'reflectionTransparency',
-    'dock-launchpad-scale': 'launchpadScale', 'dock-launchpad-icon-scale': 'launchpadIconScale'};
-  for (const m of dock.matchAll(/rangeControl\('([\w-]+)',t\([^)]*\),[^,]+,(\d+),(\d+),/g))
-    expect(`dock.js slider ${m[1]}`, `v1|dock|${dockKey[m[1]]}|`, m[2], m[3]);
+  // Check the data attributes used by the actual slider event handler.
+  const dockKey = new Map();
+  for (const tab of ['dock', 'settings']) {
+    const html = dockPage(initialState(), tab);
+    for (const [input] of html.matchAll(/<input\b[^>]*\bdata-dock-range="[^"]+"[^>]*>/g)) {
+      const attr = name => input.match(new RegExp(' '+name+'="([^"]+)"'))?.[1];
+      const id = attr('id'), key = attr('data-numeric-key');
+      assert.equal(attr('data-numeric-scope'), 'dock', id);
+      assert.equal(key, id.slice('dock-'.length).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase()), id);
+      dockKey.set(id, key);
+      expect('dock.js slider '+id, 'v1|dock|'+key+'|', attr('min'), attr('max'));
+    }
+  }
+  assert.equal(dockKey.get('dock-animation-duration'), 'animationDuration');
   for (const m of dock.matchAll(/syncRange\('([\w-]+)',[^,]+,(\d+),(\d+),/g))
-    expect(`dock.js sync ${m[1]}`, `v1|dock|${dockKey[m[1]]}|`, m[2], m[3]);
+    expect(`dock.js sync ${m[1]}`, `v1|dock|${dockKey.get(m[1])}|`, m[2], m[3]);
   for (const m of dock.matchAll(/inRange\(message\.(\w+),(\d+),(\d+)\)/g))
     if (host[`v1|dock|${m[1]}|`]) expect(`dock.js state ${m[1]}`, `v1|dock|${m[1]}|`, m[2], m[3]);
   const spacing = dock.match(/dockIconSpacings=Array\.from\(\{length:(\d+)\},\(_,index\)=>(\d+)\+index\)/);

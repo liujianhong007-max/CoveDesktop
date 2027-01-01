@@ -229,6 +229,27 @@ void TestExactVersionedCommands() {
     }
 }
 
+void TestDockAndIslandRanges() {
+    Expect(ParsePageCommand(L"v1|dock|summonShortcut|91") ==
+               static_cast<PageCommand>(static_cast<int>(PageCommand::DockSummonShortcutFirst) + 91),
+           "Win tap is a valid standalone shortcut");
+    Expect(ParsePageCommand(L"v1|dock|summonShortcut|2117") == PageCommand::Invalid,
+           "Win+E remains reserved by Windows");
+    Expect(ParsePageCommand(L"v1|dock|animationDuration|50") == PageCommand::DockAnimationDurationFirst &&
+           ParsePageCommand(L"v1|dock|animationDuration|2000") == PageCommand::DockAnimationDurationLast &&
+           ParsePageCommand(L"v1|dock|animationDuration|49") == PageCommand::Invalid &&
+           ParsePageCommand(L"v1|dock|animationDuration|2001") == PageCommand::Invalid,
+           "Dock animation duration is bounded in milliseconds");
+    Expect(ParsePageCommand(L"v1|dynamicIsland|expandedLayout|11032") == PageCommand::IslandExpandedLayoutLast &&
+           ParsePageCommand(L"v1|dynamicIsland|expandedLayout|11031") ==
+               static_cast<PageCommand>(static_cast<int>(PageCommand::IslandExpandedLayoutLast) - 1),
+           "five-digit expanded layouts survive numeric parsing");
+    for (const auto* code : {L"011032", L"11033", L"8513", L"11032x"}) {
+        Expect(ParsePageCommand(std::wstring(L"v1|dynamicIsland|expandedLayout|") + code) == PageCommand::Invalid,
+               "noncanonical, out-of-range or malformed layouts are rejected");
+    }
+}
+
 void TestMalformedAndUnversionedMessages() {
     const std::wstring_view invalid[] = {
         L"", L"ready", L"close", L"window|maximize", L"v2|ready", L"V1|ready",
@@ -291,6 +312,7 @@ void TestCanonicalJsonMessages() {
 
 int main() {
     TestExactVersionedCommands();
+    TestDockAndIslandRanges();
     TestMalformedAndUnversionedMessages();
     TestCanonicalJsonMessages();
     std::cout << "page_bridge_test: passed\n";
