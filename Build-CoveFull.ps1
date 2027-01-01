@@ -81,7 +81,19 @@ function Add-CoveSignature([string]$Path) {
   if ((Get-AuthenticodeSignature -LiteralPath $Path).Status -ne 'Valid') {throw "Failed to verify $Path"}
 }
 Add-CoveSignature "$out/CoveDesktop.exe"
+# Both Inno entries reference the same source bytes. Guard against
+# accidentally replacing a distinct recovery build with the live UI.
+$one=Get-ChildItem "$out/ui" -File -Recurse
+if($one.Count -ne @(Get-ChildItem "$out/ui-recovery" -File -Recurse).Count){throw "Recovery list differs"}
+foreach($f in $one) {
+  $relative=[IO.Path]::GetRelativePath("$out/ui",$f.FullName)
+  Confirm-CoveArtifact "$out/ui-recovery/$relative" (Get-FileHash -LiteralPath $f.FullName).Hash
+}
 & $Compiler /Q "/DReleaseVersion=$version" "/DWebSetup=$cache\$web" "/DOutputFolder=$BuildRoot" "/DPackageDir=$out" "$PSScriptRoot/CoveFull.iss"
 if($LASTEXITCODE -ne 0){throw 'ISCC failed'}
 Add-CoveSignature "$BuildRoot/CoveDesktop-$version-x64-Full-Setup.exe"
 Get-FileHash "$BuildRoot/CoveDesktop-$version-x64-Full-Setup.exe"
+& $Compiler /Q /DOnline "/DReleaseVersion=$version" "/DWebSetup=$cache\$web" "/DOutputFolder=$BuildRoot" "/DPackageDir=$out" "$PSScriptRoot/CoveFull.iss"
+if($LASTEXITCODE -ne 0){throw 'Online installer build failed'}
+Add-CoveSignature "$BuildRoot/CoveDesktop-$version-x64-Web-Setup.exe"
+Get-FileHash "$BuildRoot/CoveDesktop-$version-x64-Web-Setup.exe"

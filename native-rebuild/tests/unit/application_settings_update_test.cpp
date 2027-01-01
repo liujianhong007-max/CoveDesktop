@@ -9,6 +9,14 @@ void Check(bool ok, const char* reason) {
 }
 }
 int main() {
+    const auto testDelta=[](std::string from,int size) {
+        const std::string manifest=R"({"version":"1.1.7.37","runtime":"native-win32","channel":"cove-x64","downloadUrl":"https://github.com/liujianhong007-max/CoveDesktop/releases/download/v1.1.7.37/CoveDesktop-1.1.7.37-x64-Full-Setup.exe","sha256":")"+std::string(64,'A')+R"(","size":1000,"delta":{"from":")"+from+R"(","size":)"+std::to_string(size)+R"(,"sha256":")"+std::string(64,'B')+R"("}})";
+        return EvaluateManifest(manifest,"1.1.7.36");
+    };
+    Check(testDelta("1.1.7.36",200).delta.size==200,"accepted smaller matching delta");
+    Check(testDelta("1.1.7.35",200).delta.size==0,"wrong base uses full");
+    Check(testDelta("1.1.7.36",1000).delta.size==0,"oversized delta uses full");
+    Check(testDelta("1.1.7.36",-1).installer.size==1000,"bad delta preserves full");
     Check(!IsOfficialUpdateUrl("https://lumedesktop.com/other.exe"),"do not install upstream packages");
     Check(!IsOfficialUpdateUrl("https://github.com/liujianhong007-max/CoveDesktop/releases/download/v1.2.0/../fake.exe"),"block path traversal");
     Check(CompareVersions(CurrentVersion,"1.1.7.27")==1,"new build supersedes local 27");

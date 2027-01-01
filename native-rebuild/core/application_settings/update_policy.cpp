@@ -62,7 +62,22 @@ ManifestResult EvaluateManifest(std::string_view body, std::string_view current)
             })) return {{"error", version, 0}, "update-manifest"};
         if (!json.contains("size") || !json["size"].is_number_integer() || json["size"] < 2 ||
             json["size"] > 1073741824) return {{"error", version, 0}, "update-manifest"};
-        return {{"available", version, 0}, {}, {url, checksum, json["size"].get<std::uint64_t>()}};
+        ManifestResult result{{"available", version, 0}, {}, {url, checksum, json["size"].get<std::uint64_t>()}};
+        // This optional member is inside the same signed payload. Never accept
+        // an arbitrary patch URL, or a patch meant for a different baseline.
+        if (json.contains("delta") && json["delta"].is_object()) {
+            const auto& patch=json["delta"];
+            if (patch.contains("from") && patch.at("from")==std::string(current) &&
+                patch.contains("size") && patch.at("size").is_number_unsigned() &&
+                patch.contains("sha256") && patch.at("sha256").is_string()) {
+                const auto bytes=patch.at("size").get<std::uint64_t>();
+                const auto hash=patch.at("sha256").get<std::string>();
+                if(bytes>=2 && bytes<result.installer.size && hash.size()==64 &&
+                   hash.find_first_not_of("0123456789abcdefABCDEF")==std::string::npos)
+                    result.delta={routes::DeltaAsset(version,std::string(current),false),hash,bytes};
+            }
+        }
+        return result;
     } catch (...) { return {{"error", {}, 0}, "update-manifest"}; }
 }
 }

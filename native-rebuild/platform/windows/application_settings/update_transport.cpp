@@ -108,7 +108,7 @@ private:
     ManifestResponse FetchFrom(bool domestic, const Cancellation& cancellation) {
         try {
             const auto deadline = Clock::now() + std::chrono::seconds(domestic ? 6 : 9);
-            InternetHandle session(WinHttpOpen(L"CoveDesktop/1.1.7.35", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            InternetHandle session(WinHttpOpen(L"CoveDesktop/1.1.7.36", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
             if (!session.value || !WinHttpSetTimeouts(session.value, 5000, 5000, 5000, 5000))
                 return {{}, "update-network"};
@@ -222,6 +222,32 @@ bool CheckFile(HANDLE file, const ManifestResult& release) {
 class UpdateInstaller final : public IUpdateInstaller {
     bool verification_;
     std::filesystem::path directory_, prepared_;
+    bool delta_=false;
+    // Probe the signed patch in read-only mode before committing to it. The
+    // normal zero exit of another installer cannot accidentally authorize it.
+    bool Compatible(const ManifestResult& patch,const Cancellation& cancel) const {
+        wchar_t image[32768]{};
+        const auto n=GetModuleFileNameW(nullptr,image,32768);
+        if(!n||n>=32768)return false;
+        NativeFile file;
+        file.value=CreateFileW(prepared_.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(file.value==INVALID_HANDLE_VALUE || !CheckFile(file.value,patch))return false;
+        const auto root=std::filesystem::path(image).parent_path();
+        std::wstring command=L"\""+prepared_.wstring()+L"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /COVECHECK=1 /DIR=\""+root.wstring()+L"\"";
+        STARTUPINFOW si{};si.cb=sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if(!CreateProcessW(prepared_.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,directory_.c_str(),&si,&pi))return false;
+        CloseHandle(pi.hThread);
+        NativeFile process;process.value=pi.hProcess;
+        const auto until=GetTickCount64()+90000;
+        while(!cancel.cancelled && GetTickCount64()<until){
+            const auto state=WaitForSingleObject(process.value,150);
+            if(state==WAIT_TIMEOUT)continue;
+            DWORD code=0;
+            return state==WAIT_OBJECT_0 && GetExitCodeProcess(process.value,&code) && code==31;
+        }
+        return false;
+    }
 public:
     explicit UpdateInstaller(bool verification) : verification_(verification) {}
     ~UpdateInstaller() {
@@ -242,6 +268,23 @@ public:
         const auto& version=release.update.version;
         if (release.installer.url!=routes::Asset(version,true) && release.installer.url!=routes::Asset(version,false))
             return {{}, "update-manifest"};
+        delta_=false;
+        if(release.delta.size>=2 && release.delta.size<release.installer.size &&
+           release.delta.url==routes::DeltaAsset(version,CurrentVersion,false)) {
+            auto patch=release;
+            patch.installer=release.delta;
+            auto result=routes::TryBoth(cancel,[&](bool domestic) {
+                return DownloadFrom(routes::DeltaAsset(version,CurrentVersion,domestic),patch,cancel,
+                    [&](int percent){if(progress)progress((std::min)(percent,99));});
+            });
+            if(cancel.cancelled)return {{},"update-cancelled"};
+            if(result.error.empty() && Compatible(patch,cancel)){
+                delta_=true;
+                if(progress)progress(100);
+                return result;
+            }
+            if(progress)progress(0);
+        }
         return routes::TryBoth(cancel,[&](bool domestic) {
             return DownloadFrom(routes::Asset(version,domestic),release,cancel,progress);
         });
@@ -273,7 +316,7 @@ private:
             const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
             std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
             if (parts.dwExtraInfoLength) path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
-            InternetHandle session(WinHttpOpen(L"CoveDesktopUpdate/1.1.7.35", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            InternetHandle session(WinHttpOpen(L"CoveDesktopUpdate/1.1.7.36", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
             if (!session.value || !WinHttpSetTimeouts(session.value, 5000, 10000, 15000, 15000)) return {{}, "update-network"};
             InternetHandle connection(WinHttpConnect(session.value, host.c_str(), parts.nPort, 0));
@@ -340,7 +383,9 @@ private:
         NativeFile file;
         // Deny writes/deletes until ShellExecute has accepted this exact verified file.
         file.value = CreateFileW(prepared_.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file.value == INVALID_HANDLE_VALUE || !CheckFile(file.value, release)) return "update-checksum";
+        auto selected=release;
+        if(delta_)selected.installer=release.delta;
+        if (file.value == INVALID_HANDLE_VALUE || !CheckFile(file.value, selected)) return "update-checksum";
         const std::wstring arguments = L"/SILENT /NORESTART /COVEUPDATE=1 /DIR=\"" + installDirectory + L"\"";
         const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         SHELLEXECUTEINFOW info{}; info.cbSize = sizeof(info); info.fMask = SEE_MASK_NOCLOSEPROCESS;

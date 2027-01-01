@@ -13,6 +13,10 @@ inline std::string Asset(const std::string& version, bool domestic) {
     return std::string(domestic ? CNB : GitHub)+version+"/CoveDesktop-"+version+"-x64-Full-Setup.exe";
 }
 
+inline std::string DeltaAsset(const std::string& version,const std::string& from,bool domestic) {
+    return std::string(domestic ? CNB : GitHub)+version+"/CoveDesktop-"+from+"-to-"+version+"-x64-Delta.exe";
+}
+
 // An attempt owns its request, file handle and hash. Discard all three before retrying.
 template<class Attempt>
 auto TryBoth(const Cancellation& cancel, Attempt attempt) -> decltype(attempt(true)) {

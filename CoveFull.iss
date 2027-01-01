@@ -12,7 +12,12 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputFolder}
+#ifdef Online
+OutputBaseFilename=CoveDesktop-{#ReleaseVersion}-x64-Web-Setup
+#else
 OutputBaseFilename=CoveDesktop-{#ReleaseVersion}-x64-Full-Setup
+#endif
+MergeDuplicateFiles=yes
 SetupIconFile=native-rebuild\packaging\cove.ico
 UninstallDisplayIcon={app}\CoveDesktop.exe
 WizardStyle=modern
@@ -38,8 +43,14 @@ Name: "{app}\ui-recovery"; Flags: setntfscompression
 [Files]
 Source: "build-artifacts\native-rebuild\release\LumeSetupShutdown.exe"; Flags: dontcopy
 Source: "{#WebSetup}"; Flags: dontcopy
+#ifdef Online
+Source: "{#PackageDir}\*"; Excludes: "\ui-recovery\*,\wallpaper-runtime\mpv.exe,\wallpaper-runtime\d3dcompiler_43.dll"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{tmp}\mpv.exe"; DestDir: "{app}\wallpaper-runtime"; Flags: external ignoreversion; ExternalSize: 123271680
+Source: "{tmp}\d3dcompiler_43.dll"; DestDir: "{app}\wallpaper-runtime"; Flags: external ignoreversion; ExternalSize: 4481992
+#else
 Source: "{#PackageDir}\*"; Excludes: "\ui-recovery\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#PackageDir}\ui-recovery\*"; DestDir: "{app}\ui-recovery"; Flags: ignoreversion recursesubdirs createallsubdirs setntfscompression
+#endif
+Source: "{#PackageDir}\ui\*"; DestDir: "{app}\ui-recovery"; Flags: ignoreversion recursesubdirs createallsubdirs setntfscompression
 
 [InstallDelete]
 Type: files; Name: "{app}\ui-recovery\assets\fonts\Anurati.otf"; Check: RetiredAsset('ui-recovery\assets\fonts\Anurati.otf', '9B6C41CB089EA9F682F177D2A5DC21E1828C39E6F20B9A4C11D999DE912E00C3')
@@ -173,6 +184,58 @@ begin
     Result := CompareText(GetSHA256OfFile(Path), 'CAC3BB9B1EDBD92870190EDF3553FC1208EFFE953DEE8883E89017BD094743BA') = 0;
 end;
 
+#ifdef Online
+function MatchesFile(Path, Hash: String): Boolean;
+begin
+  Result := False;
+  try
+    if FileExists(Path) then Result := CompareText(GetSHA256OfFile(Path),Hash)=0;
+  except
+    Log('Cannot verify ' + Path);
+  end;
+end;
+
+function PrepareRuntime(Dir: String): Boolean;
+var
+  Name, Hash, Player, Compiler, Local, Temp, Url: String;
+  Code, Route: Integer;
+begin
+  Result := False;
+  Name := 'mpv-x86_64-20261210-git-afd386480c.7z';
+  Hash := 'F91B579ECBBF620C7DCD4DE100E5A79589FB5EA224E9D2E95C78C792D5EEA63A';
+  Player := '96339A3869BDBAEB4DDE87BD38BADA73DFDD7AC36A9B8B3139A27D947E5DC1F0';
+  Compiler := '4B074A3976399DC735484F5D43D04B519B7BDEE8AC719D9AB8ED6BD4E6BE0345';
+  Temp := ExpandConstant('{tmp}\');
+  Local := Dir+'\wallpaper-runtime\';
+  if MatchesFile(Local+'mpv.exe',Player) and MatchesFile(Local+'d3dcompiler_43.dll',Compiler) then begin
+    Result := FileCopy(Local+'mpv.exe',Temp+'mpv.exe',False) and
+      FileCopy(Local+'d3dcompiler_43.dll',Temp+'d3dcompiler_43.dll',False);
+  end else begin
+    Local := ExpandConstant('{src}\')+Name;
+    if FileExists(Local) then begin
+      if not FileCopy(Local,Temp+Name,False) then exit;
+    end else begin
+      WizardForm.PreparingLabel.Caption := '正在下载并校验动态壁纸播放器（约 33 MB）…';
+      for Route := 0 to 1 do begin
+        if Route=0 then Url := 'https://cnb.cool/menghuangongdian/Covedesktop/-/releases/download/v{#ReleaseVersion}/'
+        else Url := 'https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/';
+        try
+          DownloadTemporaryFile(Url+Name,Name,Hash,nil);
+          if MatchesFile(Temp+Name,Hash) then break;
+        except
+          Log('Runtime route unavailable');
+        end;
+      end;
+    end;
+    if not MatchesFile(Temp+Name,Hash) then exit;
+    if not Exec(ExpandConstant('{sys}\tar.exe'),'-xf "'+Temp+Name+'" mpv.exe d3dcompiler_43.dll',
+      ExpandConstant('{tmp}'),SW_HIDE,ewWaitUntilTerminated,Code) or (Code<>0) then exit;
+    Result := True;
+  end;
+  Result := Result and MatchesFile(Temp+'mpv.exe',Player) and MatchesFile(Temp+'d3dcompiler_43.dll',Compiler);
+end;
+#endif
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
@@ -184,6 +247,12 @@ begin
     Result := '请选择独立目录，避免覆盖已有的其他桌面程序。';
     exit;
   end;
+#ifdef Online
+  if not PrepareRuntime(Dir) then begin
+    Result := '无法取得已验证的播放器。请检查网络、移除损坏的同目录压缩包，或使用完整安装包。';
+    exit;
+  end;
+#endif
   if not ExtractOnly and not HasWebView then begin
     ExtractTemporaryFile('MicrosoftEdgeWebView2Setup.exe');
     if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebView2Setup.exe'), '/silent /install',

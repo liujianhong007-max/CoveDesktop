@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][string]$Notes,
     [string]$Cli='cnb.cmd',
+    [string]$AdditionalAsset,
     [switch]$CheckOnly
 )
 $ErrorActionPreference='Stop'
@@ -11,6 +12,11 @@ $file=Get-Item -LiteralPath $Installer
 $version=$file.VersionInfo.FileVersion.Trim()
 if($version -notmatch '^\d+\.\d+\.\d+\.\d+$' -or $file.Name -cne "CoveDesktop-$version-x64-Full-Setup.exe"){throw 'Invalid installer'}
 $tag="v$version"
+if($AdditionalAsset){
+    $file=Get-Item -LiteralPath $AdditionalAsset
+    if($file.Name -cnotin @("CoveDesktop-$version-x64-Web-Setup.exe",'mpv-x86_64-20261210-git-afd386480c.7z') -and
+       $file.Name -cnotmatch ('^CoveDesktop-\d+\.\d+\.\d+\.\d+-to-'+[regex]::Escape($version)+'-x64-Delta\.exe$')){throw 'Unexpected release asset'}
+}
 $expected=(Get-FileHash -LiteralPath $file.FullName).Hash
 $commit=git -C $PSScriptRoot rev-parse HEAD
 if($LASTEXITCODE -or $commit -notmatch '^[a-f0-9]{40}$'){throw 'Missing release commit'}

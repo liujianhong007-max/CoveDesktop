@@ -86,6 +86,22 @@ void Pipeline(bool failedDownload, bool failedLaunch, bool cancel) {
 }
 int main(int argc, char** argv) {
     try {
+        if (argc == 6 && std::string(argv[1]) == "--verify-delta") {
+            std::ifstream stream(argv[2], std::ios::binary);
+            std::string envelope((std::istreambuf_iterator<char>(stream)), {});
+            auto payload = windows::VerifiedUpdatePayload(envelope);
+            Check(!payload.empty(), "signed release manifest");
+            auto candidate = EvaluateManifest(payload, argv[3]);
+            Check(candidate.delta.size > 0 && candidate.delta.size < candidate.installer.size, "eligible delta");
+            candidate.installer = candidate.delta;
+            Check(windows::VerifyApplicationUpdateFile(std::filesystem::path(argv[4]).wstring(), candidate), "real patch");
+            Check(!windows::VerifyApplicationUpdateFile(std::filesystem::path(argv[5]).wstring(), candidate), "corrupt patch");
+            auto changed = nlohmann::json::parse(envelope);
+            changed["payload"] = payload + " ";
+            Check(windows::VerifiedUpdatePayload(changed.dump()).empty(), "tampered manifest");
+            std::cout << "Verified release, patch, tamper rejection" << std::endl;
+            return 0;
+        }
         const auto release = EvaluateManifest(manifest);
         {
             Cancellation stop;

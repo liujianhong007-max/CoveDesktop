@@ -455,7 +455,7 @@ NativeScreen DesktopApplication::State::BuildNative(Pane pane){
         link(L"外观、语言与存储",L"",more(M::ApplicationSettings));
         group(L"支持");
         link(L"导出诊断报告",L"",[this]{Tray(TrayAction::ExportDiagnostics);});
-        link(L"关于泊岸桌面",L"1.1.7.35   ·   检查更新",more(M::About));
+        link(L"关于泊岸桌面",L"1.1.7.36   ·   检查更新",more(M::About));
     }
     return view;
 }

@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace lume::application_settings {
-inline constexpr char CurrentVersion[] = "1.1.7.35";
+inline constexpr char CurrentVersion[] = "1.1.7.36";
 inline constexpr char NativeRuntime[] = "native-win32";
 inline constexpr char NativeChannel[] = "cove-x64";
 inline constexpr char ManifestUrl[] = "https://raw.githubusercontent.com/liujianhong007-max/CoveDesktop/main/updates.json";
@@ -121,6 +121,7 @@ struct ManifestResult {
         std::string url, sha256;
         std::uint64_t size = 0;
     } installer;
+    Installer delta{};
 };
 struct PreparedUpdate { std::wstring path; std::string error; };
 class IUpdateInstaller {

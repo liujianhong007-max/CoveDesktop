@@ -1,18 +1,26 @@
 # PowerShell 7 on the release machine. Publish updates.json only after the asset is available.
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer,[string]$Delta,[string]$OutputFile="$PSScriptRoot/updates.json")
 $ErrorActionPreference='Stop'
 $file=Get-Item -LiteralPath $Installer
 $version=$file.VersionInfo.FileVersion.Trim()
 if($version -notmatch '^\d+\.\d+\.\d+\.\d+$' -or $file.Name -cne "CoveDesktop-$version-x64-Full-Setup.exe"){ throw 'Unexpected installer name or version' }
 $hash=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
-$payload=[ordered]@{
+$record=[ordered]@{
  version=$version
  runtime='native-win32'
  channel='cove-x64'
  downloadUrl="https://github.com/liujianhong007-max/CoveDesktop/releases/download/v$version/$($file.Name)"
  sha256=$hash
  size=$file.Length
-} | ConvertTo-Json -Compress
+}
+if($Delta){
+  $part=Get-Item -LiteralPath $Delta
+  if($part.Name -cnotmatch '^CoveDesktop-(\d+\.\d+\.\d+\.\d+)-to-(\d+\.\d+\.\d+\.\d+)-x64-Delta\.exe$'){throw 'Unexpected patch name'}
+  $from=$Matches[1]
+  if($Matches[2] -cne $version -or [version]$from -ge [version]$version -or $part.Length -ge $file.Length){throw 'Patch not applicable'}
+  $record.delta=[ordered]@{from=$from;size=$part.Length;sha256=(Get-FileHash -LiteralPath $part.FullName).Hash}
+}
+$payload=$record | ConvertTo-Json -Compress
 $key=[Security.Cryptography.CngKey]::Open('CoveDesktop.liujianhong007-max.Update.v1')
 $ec=[Security.Cryptography.ECDsaCng]::new($key)
 try {
@@ -21,6 +29,6 @@ try {
   $bytes=[Text.Encoding]::UTF8.GetBytes($payload)
   $sig=$ec.SignData($bytes,[Security.Cryptography.HashAlgorithmName]::SHA256)
   if(!$ec.VerifyData($bytes,$sig,[Security.Cryptography.HashAlgorithmName]::SHA256)){throw 'Verification failed'}
-  [ordered]@{payload=$payload;signature=[Convert]::ToHexString($sig)} |ConvertTo-Json -Compress |Set-Content -LiteralPath "$PSScriptRoot/updates.json" -Encoding utf8NoBOM
+  [ordered]@{payload=$payload;signature=[Convert]::ToHexString($sig)} |ConvertTo-Json -Compress |Set-Content -LiteralPath $OutputFile -Encoding utf8NoBOM
 } finally { $ec.Dispose(); $key.Dispose() }
 
