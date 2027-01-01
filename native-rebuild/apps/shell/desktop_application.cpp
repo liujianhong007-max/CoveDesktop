@@ -79,6 +79,11 @@
 
 #include "platform/windows/wallpaper_performance.h"
 #include "platform/windows/cove_manager.h"
+#include "apps/shell/cove_playlist.h"
+#include <commdlg.h>
+#ifdef _MSC_VER
+#pragma comment(lib,"comdlg32.lib")
+#endif
 namespace lume::shell {
 using namespace platform::windows;
 namespace {
@@ -640,6 +645,7 @@ struct DesktopApplication::State {
             islandTodos.Changed();
             calendar.ForEach([](CalendarSession& session){session.RefreshTodos();});todayTodo.Refresh();dynamicIsland.RefreshTodos();
             if(remindersStarted)reminders.Refresh();
+            if(native.Handle()&&native.Current()==Pane::Tasks)native.Refresh();
             if(ready&&visible)Post(todoBoard.State());
         });
         window.ConfigureWallpaper(
@@ -894,6 +900,10 @@ struct DesktopApplication::State {
     static void CALLBACK BackgroundTick(HWND,UINT,UINT_PTR,DWORD){
         auto* self=backgroundTimerOwner;
         if(!self||self->exiting||self->appliedGameIdle)return;
+        self->RotateWallpapers();
+        if(self->pointerRefresh&&GetTickCount64()>=self->pointerRefresh){
+            self->pointerRefresh=0;if(self->native.Current()==Pane::Pointer)self->native.Refresh();
+        }
         if(self->managerClosedAt)self->ReclaimManagerMemory();
         if(!self->MusicWidgetOnDesktop())return;
         const auto own=self->BuiltInMusicEnabled()?self->music.Snapshot():music::MusicSnapshot{};
@@ -1417,6 +1427,7 @@ struct DesktopApplication::State {
         DWORD id=0;
         const auto hwnd=CatWindow(&id);
         bool ok=true;
+        pointerRefresh=GetTickCount64()+400;
         if(cmd==ui::PageCommand::CatOn&&!hwnd){
             STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
             ok=installed&&CreateProcessW(catPath,nullptr,nullptr,nullptr,FALSE,0,nullptr,LR"(D:\CatCursor)",&si,&pi);
@@ -1769,6 +1780,33 @@ struct DesktopApplication::State {
     WebViewPageWindow window;
     CoveManager native;
     std::string nativeDisplay;
+    CovePlaylist playlist{options.glassSettingsPath};
+    void RotateWallpapers(){
+        const auto now=GetTickCount64();
+        for(auto& [key,list]:playlist.screens){
+            if(!list.due||now<list.due)continue;
+            list.due=now+30000;
+            try{
+                auto snapshot=nlohmann::json::parse(Utf8(wallpaper.NativeState()));
+                for(const auto& d:snapshot.at("displays")){
+                    if(d.value("id","")!=key||d.value("autoPaused",false))continue;
+                    list.Schedule(now);
+                    if(d.value("state","")=="paused"||d.value("wallpaperId","").empty())break;
+                    const auto next=list.Next(snapshot.at("library"),d.value("wallpaperId",""));
+                    if(next.empty())break;
+                    ui::WallpaperPageCommand cmd;
+                    cmd.action=ui::WallpaperAction::Apply;cmd.id=next;cmd.display=std::stoull(key);cmd.fadeMs=list.fade;
+                    wallpaper.HandlePage(cmd,nullptr);
+                    break;
+                }
+            }catch(...){}
+        }
+    }
+    int taskMode=0;
+    lume::calendar::Date taskDate{};
+    std::wstring editWidget;
+    ULONGLONG pointerRefresh=0;
+    std::wstring cursorPreview;
     std::optional<Pane> returnToNative;
     std::optional<ManagerPage> navigation;
     ApplicationTray* diagnosticTray=nullptr;

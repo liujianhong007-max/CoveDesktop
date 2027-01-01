@@ -43,7 +43,7 @@ std::wstring Trim(std::wstring value) {
     while (!value.empty() && std::iswspace(value.back())) value.pop_back();
     return value;
 }
-bool QQMusic(DWORD pid) {
+bool MatchMusic(DWORD pid,bool cloud) {
     const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!process) return false;
     wchar_t path[MAX_PATH]{};
@@ -51,7 +51,7 @@ bool QQMusic(DWORD pid) {
     const bool named = QueryFullProcessImageNameW(process, 0, path, &size) != FALSE;
     CloseHandle(process);
     const wchar_t* file = named ? wcsrchr(path, L'\\') : nullptr;
-    return file && _wcsicmp(file + 1, L"QQMusic.exe") == 0;
+    return file && _wcsicmp(file + 1, cloud?L"cloudmusic.exe":L"QQMusic.exe") == 0;
 }
 }  // namespace
 
@@ -60,6 +60,7 @@ struct PlayerPosition::Impl {
     std::condition_variable wake;
     bool stop = false, done = false;
     ULONGLONG requested = 0;
+    bool cloud=false,windowCloud=false;
     std::wstring title;  // wanted track (window title starts with it)
     // Latest reading.
     bool valid = false;
@@ -79,17 +80,17 @@ struct PlayerPosition::Impl {
         locateAfter=GetTickCount64()+std::min<ULONGLONG>(30000,250ull<<locateFailures);
     }
 
-    HWND FindWindowFor(const std::wstring& wanted) {
-        struct Search { std::wstring wanted; HWND found = nullptr; } search{wanted};
+    HWND FindWindowFor(const std::wstring& wanted,bool netease) {
+        struct Search { std::wstring wanted; bool netease; HWND found = nullptr; } search{wanted,netease};
         EnumWindows([](HWND h, LPARAM p) -> BOOL {
             auto& s = *reinterpret_cast<Search*>(p);
             wchar_t cls[64]{};
-            if (!GetClassNameW(h, cls, 64) || wcscmp(cls, L"TXGuiFoundation") != 0) return TRUE;
+            if (!GetClassNameW(h, cls, 64) || (!s.netease&&wcscmp(cls, L"TXGuiFoundation") != 0)) return TRUE;
             wchar_t text[512]{};
             GetWindowTextW(h, text, 512);
             if (s.wanted.empty() || wcsncmp(text, s.wanted.c_str(), s.wanted.size()) != 0) return TRUE;
             DWORD pid = 0;
-            if (!GetWindowThreadProcessId(h, &pid) || !QQMusic(pid)) return TRUE;
+            if (!GetWindowThreadProcessId(h, &pid) || !MatchMusic(pid,s.netease)) return TRUE;
             s.found = h;
             return FALSE;
         }, reinterpret_cast<LPARAM>(&search));
@@ -127,12 +128,13 @@ struct PlayerPosition::Impl {
         }
         return false;
     }
-    void Sample(const std::wstring& wanted) {
+    void Sample(const std::wstring& wanted,bool netease) {
+        if(windowCloud!=netease){window=nullptr;locateAfter=0;windowCloud=netease;}
         if(wanted!=windowTitle){locateAfter=0;locateFailures=0;}
         if (!window || !IsWindow(window) || wanted != windowTitle) {
             if(GetTickCount64()<locateAfter)return;
             elapsed.Reset(); length.Reset();
-            window = FindWindowFor(wanted);
+            window = FindWindowFor(wanted,netease);
             windowTitle = wanted;
             if (!window || !Locate(window)) { LocateFailed(); std::lock_guard lock(mutex); valid = false; return; }
             locateAfter=0;locateFailures=0;
@@ -143,7 +145,8 @@ struct PlayerPosition::Impl {
         if (length && SUCCEEDED(length->get_CurrentName(&b.value))) all = Clock(b.Text());
         const auto tick = GetTickCount64();
         std::lock_guard lock(mutex);
-        if (now < 0) { valid = false; LocateFailed(); return; }
+        if(title!=wanted||cloud!=netease)return;
+        if (now < 0 || (all>0&&now>all)) { valid = false; LocateFailed(); return; }
         // A one-second step happened just now; anything else (first read,
         // seek, new track) leaves the fraction unknown: assume half a second.
         if (now != seconds) changedAt = valid && now == seconds + 1 ? tick : tick - 500;
@@ -158,17 +161,17 @@ struct PlayerPosition::Impl {
                 reinterpret_cast<void**>(uia.Put())))) uia.Reset();
         for (;;) {
             std::wstring wanted;
-            bool active = false;
+            bool active = false,netease=false;
             {
                 std::unique_lock lock(mutex);
                 wake.wait_for(lock, std::chrono::milliseconds(250), [this] { return stop; });
                 if (stop) break;
                 active = GetTickCount64() - requested < 3000;
-                wanted = title;
+                wanted = title;netease=cloud;
                 if (!active) valid = false;
             }
             if (!active || !uia) { elapsed.Reset(); length.Reset(); window = nullptr; continue; }
-            try { Sample(wanted); } catch (...) { LocateFailed(); }
+            try { Sample(wanted,netease); } catch (...) { LocateFailed(); }
         }
         elapsed.Reset(); length.Reset(); uia.Reset();
         CoUninitialize();
@@ -194,11 +197,12 @@ PlayerPosition::~PlayerPosition() {
     else worker_.detach();
 }
 std::optional<PlayerPosition::Reading> PlayerPosition::Read(const std::string& app, const std::wstring& title, bool playing) {
-    if (_stricmp(app.c_str(), "QQMusic.exe") != 0 || title.empty()) return {};
+    const bool netease=_stricmp(app.c_str(),"cloudmusic.exe")==0;
+    if ((!netease&&_stricmp(app.c_str(), "QQMusic.exe") != 0) || title.empty()) return {};
     const auto now = GetTickCount64();
     std::lock_guard lock(impl_->mutex);
     impl_->requested = now;
-    if (impl_->title != title) { impl_->title = title; impl_->valid = false; impl_->seconds = -1; }
+    if (impl_->title != title || impl_->cloud!=netease) { impl_->cloud=netease;impl_->title = title; impl_->valid = false; impl_->seconds = -1; }
     if (!impl_->valid || now - impl_->sampledAt > 1500) return {};
     const double fraction = playing ? std::clamp(static_cast<double>(now - impl_->changedAt) / 1000, 0.0, .999) : 0;
     Reading reading{impl_->seconds + fraction, static_cast<double>(impl_->total)};

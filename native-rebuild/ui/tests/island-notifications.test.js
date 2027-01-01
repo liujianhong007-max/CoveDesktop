@@ -103,14 +103,16 @@ test('real island route keeps three sections with no title master switches',()=>
   assert.match(page,/notifications-selected-24.png/);assert.doesNotMatch(page,/data-island-notification-key="(?:careEnabled|weatherEnabled|messagesEnabled)"/);
   assert.doesNotMatch(page,/in-module is-disabled|island-editor__empty|data-island-notifications-reset|in-module-note|in-footnote/);
 });
-test('off-work follows sleep and exposes default and Squidward styles in both languages',()=>{
-  const state=reduce(initialState(),{type:'host',message:snapshot({offWorkEnabled:true,offWorkStyle:'squidward'})});
+test('public off-work reminder follows sleep and offers the default style in both languages',()=>{
+  const state=reduce(initialState(),{type:'host',message:snapshot({offWorkEnabled:true,offWorkStyle:'default'})});
   try{
-    for(const [language,label,timeLabel,styleLabel] of [['zh-CN','下班','下班时间','章鱼哥'],['en','End of work','End-of-work time','Squidward']]){
+    for(const [language,label,timeLabel,styleLabel] of [['zh-CN','下班','下班时间','默认样式'],['en','End of work','End-of-work time','Default style']]){
       setLanguage(language);const page=islandPage(state,'notifications');
       assert.ok(page.indexOf('data-island-notification-row="offWorkEnabled"')>page.indexOf('data-island-notification-row="sleepEnabled"'));
       for(const text of [label,timeLabel,styleLabel])assert.ok(page.includes(text),text);
-      assert.match(page,/<option value="default">/);assert.match(page,/<option value="squidward" selected>/);
+      const select = page.match(/<select [^>]*data-island-notification-key="offWorkStyle"[^>]*>(.*?)<\/select>/);
+      assert.ok(select);
+      assert.equal(select[1], '<option value="default" selected>'+styleLabel+'</option>');
       assert.match(page,/data-island-notification-summary="off-work">18:00/);
       assert.doesNotMatch(page,/in-off-work-style-info|data-island-off-work-avatar|data-island-off-work-style-description|off-work-squidward\.png|<audio|试听|Preview voice/);
     }

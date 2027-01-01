@@ -3,6 +3,8 @@
 #include "platform/windows/dynamic_island/media_timeline.h"
 #include <windows.h>
 #include <winrt/base.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include "platform/windows/dynamic_island/domestic_session.h"
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.Storage.Streams.h>
@@ -82,6 +84,7 @@ struct SystemMediaSession::Impl {
             GlobalSystemMediaTransportControlsSessionManager manager{nullptr};
             GlobalSystemMediaTransportControlsSession session{nullptr};
             std::wstring artworkKey;
+            ULONGLONG refreshArt=0;
             std::string artwork;
             for (;;) {
                 std::deque<Request> pending;
@@ -96,6 +99,21 @@ struct SystemMediaSession::Impl {
                 try {
                     if (!manager) manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
                     session = manager ? manager.GetCurrentSession() : nullptr;
+                    if(manager){
+                        using Status=GlobalSystemMediaTransportControlsSessionPlaybackStatus;
+                        const auto playing=[](const auto& entry){
+                            auto info=entry.GetPlaybackInfo();return info&&info.PlaybackStatus()==Status::Playing;
+                        };
+                        if(!session||!playing(session)){
+                            for(const auto& entry:manager.GetSessions()){
+                                try{
+                                    if(DomesticSession(Safe(entry.SourceAppUserModelId()))&&playing(entry)){
+                                        session=entry;break;
+                                    }
+                                }catch(const winrt::hresult_error&){}
+                            }
+                        }
+                    }
                     for (const auto& request : pending) {
                         if (!request.target || !session) continue;
                         const auto target = TargetOf(session);
@@ -110,7 +128,7 @@ struct SystemMediaSession::Impl {
                         Control(session,request);
                     }
                     if (!pending.empty()) { std::lock_guard lock(mutex); fastUntil = GetTickCount64() + 1500; }
-                    auto media = Read(session, artworkKey, artwork);
+                    auto media = Read(session, artworkKey, artwork, refreshArt);
                     std::lock_guard lock(mutex);
                     latest = std::move(media);
                     latestAt = GetTickCount64();
@@ -129,7 +147,7 @@ struct SystemMediaSession::Impl {
     }
 
     static std::optional<dynamic_island::Media> Read(const GlobalSystemMediaTransportControlsSession& session,
-                                                      std::wstring& artworkKey, std::string& artwork) {
+                                                      std::wstring& artworkKey, std::string& artwork, ULONGLONG& refreshArt) {
         if (!session) return {};
         using Status = GlobalSystemMediaTransportControlsSessionPlaybackStatus;
         const auto playback = session.GetPlaybackInfo();
@@ -148,6 +166,8 @@ struct SystemMediaSession::Impl {
             if (bytes > 0)
                 WideCharToMultiByte(CP_UTF8, 0, app.data(), static_cast<int>(app.size()), media.app.data(), bytes, nullptr, nullptr);
         }
+        const auto player=DomesticSession(app);
+        if(player)media.app=player;
         media.title = Safe(properties.Title());
         media.artist = Safe(properties.Artist());
         media.available = !media.title.empty();
@@ -155,7 +175,17 @@ struct SystemMediaSession::Impl {
         media.id = "system:" + std::to_string(media.session) + ":" + std::to_string(std::hash<std::wstring>{}(media.title+L"\n"+media.artist));
         // Artwork is read once per track (players may publish it late, so retry while missing).
         const auto key = app + L"\n" + media.title + L"\n" + media.artist;
-        if (key != artworkKey || artwork.empty()) { artworkKey = key; artwork = Thumbnail(properties); }
+        // Some players publish the previous cover with the first new metadata.
+        // Recheck once after the switch. Avoid decoding every fast poll.
+        const auto tick=GetTickCount64();
+        if(key!=artworkKey||tick>=refreshArt){
+            const bool changed=key!=artworkKey;
+            if(changed){artwork.clear();artworkKey=key;}
+            std::string image;
+            try{image=Thumbnail(properties);}catch(const winrt::hresult_error&){}
+            if(!image.empty())artwork=std::move(image);
+            refreshArt=artwork.empty()?tick+2000:changed&&player?tick+1200:~ULONGLONG(0);
+        }
         media.artwork = artwork;
         media.playing = status == Status::Playing;
         const auto controls = playback.Controls();

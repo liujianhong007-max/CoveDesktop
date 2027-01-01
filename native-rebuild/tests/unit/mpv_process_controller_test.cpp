@@ -170,7 +170,7 @@ int RunControlledPlayer(const std::vector<std::string>& arguments) {
             bool quit = false;
             bool reject = false;
             bool finishLoad = false;
-            if (!media.empty() && media.find("http://") != 0 && (name == "vf" || name == "set")) {
+            if (!media.empty() && media.find("http://") != 0 && (name == "vf" || name == "set" || name == "set_property")) {
                 const auto root = std::filesystem::u8path(media).parent_path();
                 const auto failure = std::filesystem::u8path(media + ".reject-command.json");
                 if (std::filesystem::is_regular_file(failure)) {
@@ -624,7 +624,7 @@ void TestControlledPlayerLifecycle() {
         const auto contains = [&](const char* value) {
             return std::find(arguments.begin(), arguments.end(), Json(value)) != arguments.end();
         };
-        Expect(contains("--demuxer-max-bytes=3MiB") && contains("--demuxer-max-back-bytes=512KiB") &&
+        Expect(contains("--demuxer-max-bytes=2MiB") && contains("--demuxer-max-back-bytes=256KiB") &&
                contains("--demuxer-readahead-secs=0.4") && contains("--swapchain-depth=1"), "bounded local media queue");
         Expect(contains("--hwdec-threads=1") && contains("--hwdec-extra-frames=2"),
                "one hardware decode worker keeps two spare frames");
@@ -1208,6 +1208,44 @@ void TestNativeAndPlayerSwitches() {
         "stop reclaims the compatibility player");
 }
 }
+void TestPlaylistFade() {
+    TemporaryMedia files;
+    VerificationWindow window;
+    Controller controller(ThisExecutable(), window.handle);
+    const auto display = Display();
+    const auto first = WriteSplitBmp(files.root / L"first.bmp").u8string();
+    const auto second = WriteSplitBmp(files.root / L"second.bmp").u8string();
+    const auto video = files.root / L"second.mp4";
+    std::ofstream(video) << "video";
+    Expect(controller.StartWithFade(display, first, 1500) && !controller.FadeDuration(display) && !controller.AdvanceFades(100),
+           "no initial fade without a previous wallpaper");
+    const auto old = OwnHost(window.handle);
+    Expect(controller.StartWithFade(display, second, 1500) && controller.AdvanceFades(100) && controller.FadeDuration(display) == 1500,
+           "playlist preserves the outgoing image during a transition");
+    const auto active = OwnHost(window.handle);
+    BYTE alpha = 255;
+    Expect(active && active != old && GetWindow(active, GW_HWNDNEXT) == old &&
+           GetLayeredWindowAttributes(active, nullptr, &alpha, nullptr) && alpha == 0,
+           "replacement starts transparent above its sibling inside the test parent");
+    Expect(controller.AdvanceFades(850) && GetLayeredWindowAttributes(active, nullptr, &alpha, nullptr) &&
+           alpha >= 126 && alpha <= 129, "halfway frame blends the two surfaces");
+    Expect(!controller.AdvanceFades(1600) && !controller.FadeDuration(display) && !IsWindow(old) && CoverPixels(window.handle),
+           "duration expires, outgoing host is released and the replacement paints");
+    Expect(controller.StartWithFade(display, first, 0) && OwnHost(window.handle) == active &&
+           !controller.AdvanceFades(2000), "disabled transitions reuse the static surface");
+    Expect(controller.StartWithFade(display, files.media.u8string(), 900) && controller.AdvanceFades(3000) &&
+           !controller.AdvanceFades(3900), "image to controlled video transition");
+    Expect(controller.StartWithFade(display, video.u8string(), 900) && controller.AdvanceFades(4000) &&
+           ChildProcesses(window.handle).size() == 2, "video replacement keeps the paused previous frame");
+    Expect(controller.Command(display, MpvCommand::Pause) && !controller.AdvanceFades(4100) &&
+           ChildProcesses(window.handle).size() == 1, "pause closes the outgoing video immediately");
+    Expect(controller.Command(display, MpvCommand::Resume) && controller.StartWithFade(display, second, 900) &&
+           controller.AdvanceFades(4200), "video to image transition");
+    controller.Stop(display);
+    Expect(!controller.AdvanceFades(4300) && !GetWindow(window.handle, GW_CHILD) &&
+           ChildProcesses(window.handle).empty(), "stop releases both backends during a fade");
+}
+
 int main(int argc, char** argv) {
     std::vector<std::string> arguments;
     for (auto index = 1; index < argc; ++index) arguments.emplace_back(argv[index]);
@@ -1224,6 +1262,10 @@ int main(int argc, char** argv) {
         std::cout<<"startup presentation gate: "<<failures<<" failure(s)\n";
         return failures?1:0;
     }
+    if(arguments==std::vector<std::string>{"--playlist-fade-only"}){
+        TestPlaylistFade();return failures?1:0;
+    }
+    TestPlaylistFade();
     TestStartupPresentationGate();
     TestUnavailableMpv();
     TestLockedPlayerCannotStart();

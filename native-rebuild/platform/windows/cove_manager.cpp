@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <future>
+#include <deque>
 #include <objidl.h>
 #include <dwmapi.h>
 #include <windowsx.h>
@@ -20,7 +22,8 @@ constexpr Tab tabs[]={
  {L"概览",L"\uE80F",0x2286f3},{L"壁纸",L"\uEB9F",0x219a98},{L"桌面组件",L"\uECA5",0xef8239},
  {L"布局方案",L"\uE8A9",0x9771df},{L"桌面收纳",L"\uE8B7",0x399de3},{L"Dock 栏",L"\uE7F4",0x2d83ec},
  {L"顶部菜单栏",L"\uE737",0x667891},{L"灵动岛",L"\uEA8F",0x353c4a},{L"任务栏",L"\uE7F5",0x2eafa2},
- {L"图标隐藏",L"\uED1A",0x8f72cf},{L"设置",L"\uE713",0x7c8798}
+ {L"图标隐藏",L"\uED1A",0x8f72cf},{L"设置",L"\uE713",0x7c8798},
+ {L"待办中心",L"\uE9D5",0x16a680},{L"鼠标与小猫",L"\uE962",0xb86cc4}
 };
 constexpr unsigned ink=0x1d283a,secondary=0x59677c,blue=0x087bee;
 Color rgb(unsigned n){return Color(0xff000000u|n);}
@@ -45,9 +48,22 @@ struct CoveManager::View {
     ULONG_PTR gdip{};
     Pane page=Pane::Home;
     Builder build;
+    HCURSOR preview=nullptr;
+    RectF previewArea;
+    std::wstring previewPath;
+    void Preview(const std::wstring& path){
+        if(path==previewPath)return;
+        if(preview){
+            if(GetCursor()==preview)SetCursor(LoadCursorW(nullptr,IDC_ARROW));
+            DestroyCursor(preview);preview=nullptr;
+        }
+        previewPath=path;
+        if(!path.empty())preview=LoadCursorFromFileW(path.c_str());
+    }
     NativeScreen screen;
     std::map<std::wstring,std::unique_ptr<Bitmap>> photos;
-    struct Hit { RectF rect; Row::Run run; };
+    struct Hit { RectF rect; Row::Run run; int strip=-1; size_t index=0; };
+    std::map<Pane,float> offsets;
     std::vector<Hit> hits;
     float scale=1,scroll=0,limit=0;
     int hover=-1,down=-1,key=-1;
@@ -65,11 +81,14 @@ struct CoveManager::View {
         try{screen=build(page);}catch(...){
             screen={};screen.rows.emplace_back(Row::Info,L"暂时无法读取设置",L"请重新选择左侧项目");
         }
+        const auto pointer=std::find_if(screen.rows.begin(),screen.rows.end(),[](const Row& r){return r.kind==Row::Action&&!r.art.empty();});
+        Preview(page==Pane::Pointer&&pointer!=screen.rows.end()?pointer->art:L"");
         hits.clear();hover=key=-1;Invalidate();
     }
     void Go(Pane p){
-        scroll=0;page=p;hits.clear();
-        photos.clear();
+        offsets[page]=scroll;
+        scroll=offsets[p];page=p;hits.clear();
+        photos.clear();recent.clear();pendingName.clear();
         Load();
     }
     void Activate(int i){
@@ -84,22 +103,56 @@ struct CoveManager::View {
             Load();
         }
     }
-    void Photo(Graphics& g,RectF b,const std::wstring& name){
-        auto& photo=photos[name];
-        if(!photo){
+    // Only one decode in flight. Start the next from the visible grid after
+    // repainting so scrolling never queues a directory of full-size images.
+    std::future<std::unique_ptr<Bitmap>> pendingPhoto;
+    std::wstring pendingName;
+    std::deque<std::wstring> recent;
+    static std::unique_ptr<Bitmap> DecodePhoto(const std::wstring& name,bool hero){
+        std::unique_ptr<Bitmap> photo;
             std::wstring path(32768,L'\0');
             const auto n=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
             path.resize(n);path.resize(path.find_last_of(L'\\')+1);
             path+=L"ui\\assets\\cove\\"+name+L".jpg";
+            if(name.rfind(L"file:",0)==0)path=name.substr(5);
             std::unique_ptr<Bitmap> image(Bitmap::FromFile(path.c_str()));
             if(image&&image->GetWidth()&&image->GetHeight()){
-                const float ratio=min(1.f,(page==Pane::Home?1280.f:480.f)/max(image->GetWidth(),image->GetHeight()));
+                const float ratio=min(1.f,(hero?1280.f:480.f)/max(image->GetWidth(),image->GetHeight()));
                 const int width=max(1,int(image->GetWidth()*ratio)),height=max(1,int(image->GetHeight()*ratio));
                 photo=std::make_unique<Bitmap>(width,height,PixelFormat32bppPARGB);
                 Graphics target(photo.get());target.SetInterpolationMode(InterpolationModeHighQualityBilinear);
                 target.DrawImage(image.get(),0,0,width,height);
             }
+        return photo;
+    }
+    void CompletePhoto(){
+        if(!pendingPhoto.valid()||pendingPhoto.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+        KillTimer(hwnd,3);
+        std::unique_ptr<Bitmap> ready;
+        try{ready=pendingPhoto.get();}catch(...){}
+        if(page==Pane::Wallpaper&&!pendingName.empty()){
+            while(recent.size()>=36){photos.erase(recent.front());recent.pop_front();}
+            recent.push_back(pendingName);photos[pendingName]=std::move(ready);
+            Invalidate();
         }
+        pendingName.clear();
+    }
+    void Photo(Graphics& g,RectF b,const std::wstring& name){
+        if(name.empty()){box(g,b,14,0x345373);label(g,L"▷",{b.X+14,b.Y+11,30,30},21,0xd9ebff);return;}
+        if(!photos.count(name)){
+            if(name.rfind(L"file:",0)==0){
+                if(!pendingPhoto.valid()){
+                    try{
+                        pendingName=name;
+                        pendingPhoto=std::async(std::launch::async,&DecodePhoto,name,false);
+                    }catch(...){photos[name]=nullptr;}
+                }
+                SetTimer(hwnd,3,32,nullptr);
+                box(g,b,14,0x385670);return;
+            }
+            photos[name]=DecodePhoto(name,page==Pane::Home);
+        }
+        auto& photo=photos[name];
         box(g,b,14,0x264e76);
         if(!photo||!photo->GetWidth()||!photo->GetHeight())return;
         const auto saved=g.Save();GraphicsPath mask;shape(mask,b,14);g.SetClip(&mask,CombineModeIntersect);
@@ -112,7 +165,7 @@ struct CoveManager::View {
     void Paint(Graphics& g,float width,float height){
         g.ScaleTransform(scale,scale);
         g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-        g.Clear(rgb(0xf6f7fa));hits.clear();
+        g.Clear(rgb(0xf6f7fa));hits.clear();previewArea=RectF();
         const float side=width<770?164.f:196.f,x=side+26,content=width-x-26;
         auto hot=[&](RectF r,Row::Run run){
             if(!run)return false;
@@ -131,9 +184,10 @@ struct CoveManager::View {
             box(g,{cx,19,14,14},7,i==0?0xff6059:i==1?0xffbc34:0x2dc94c);
             if(h)label(g,i==0?L"×":i==1?L"−":L"+",{cx-2,14,18,22},13,0x543c34,true,1);
         }
-        const float step=min(43.f,(height-102)/11);
+        const float step=min(43.f,(height-102)/13);
         float y=65;
-        for(int i=0;i<11;++i){
+        for(int k=0;k<13;++k){
+            const int i=k==12?10:k>=10?k+1:k;
             const auto tab=static_cast<Pane>(i);
             if(i==1||i==5)y+=10;
             if(i==10)y=height-step-13;
@@ -161,6 +215,26 @@ struct CoveManager::View {
         int column=0;
         auto endGrid=[&]{if(column){line+=136;column=0;}};
         for(const auto& item:screen.rows){
+            if(item.kind==Row::Choices||item.kind==Row::Days){
+                endGrid();
+                const bool days=item.kind==Row::Days;
+                const int per=days?7:min(int(item.choices.size()),max(2,int(content/87)));
+                if(per==0)continue;
+                const float cell=(content+5)/per, stepH=days?36.f:39.f;
+                const float start=line;
+                for(size_t j=0;j<item.choices.size();++j){
+                    const auto& opt=item.choices[j];
+                    RectF part(x+float(j%per)*cell,start+float(j/per)*stepH,cell-5,stepH-5);
+                    if(part.GetBottom()<=top||part.Y>=top+available||opt.text.empty())continue;
+                    RectF target=part;target.Intersect(RectF(x,top,content,available));
+                    const bool over=hot(target,opt.run);
+                    if(item.reorder&&opt.run){hits.back().strip=int(&item-screen.rows.data());hits.back().index=j;}
+                    const bool moving=down>=0&&down<int(hits.size())&&item.reorder&&hits[down].strip==int(&item-screen.rows.data());
+                    if(opt.run)box(g,part,10,over&&moving?0x51a8ff:opt.selected?blue:over?0xd9ebff:0xffffff);
+                    label(g,opt.text,part,days?12.f:13.f,opt.selected||(over&&moving)?0xffffff:opt.run?ink:secondary,opt.selected,1);
+                }
+                line+=stepH*float((item.choices.size()+per-1)/per)+5;continue;
+            }
             const bool card=item.kind==Row::Picture||item.kind==Row::Plan;
             if(!card)endGrid();
             const float rowH=card?124.f:item.kind==Row::Hero?103.f:item.kind==Row::Group?36.f:item.note.empty()?49.f:62.f;
@@ -182,10 +256,24 @@ struct CoveManager::View {
                 const float pad=hero?22.f:12.f;
                 label(g,item.title,{area.X+pad,area.GetBottom()-(hero?77.f:50.f),area.Width-2*pad,hero?40.f:25.f},hero?25.f:15.f,0xffffff,true);
                 label(g,item.note,{area.X+pad,area.GetBottom()-(hero?40.f:26.f),area.Width-2*pad,20},hero?13.f:11.5f,0xeaf5ff);
+                if(item.detail){
+                    RectF r(area.GetRight()-36,area.Y+8,28,28),touch=r;touch.Intersect(hit);
+                    const bool edit=hot(touch,item.detail);
+                    box(g,r,14,edit||item.included?blue:0x263850);
+                    label(g,item.included?L"✓":L"+",r,19,0xffffff,true,1);
+                }
                 if(h||item.on){GraphicsPath border;shape(border,area,14);Pen p(rgb(blue),3);g.DrawPath(&p,&border);}
                 continue;
             }
             box(g,area,12,h?0xeaf2fd:0xffffff);
+            if(page==Pane::Pointer&&!item.art.empty()){
+                previewArea=hit;
+                if(preview){
+                    auto dc=g.GetHDC();
+                    DrawIconEx(dc,int((area.GetRight()-63)*scale),int((area.Y+13)*scale),preview,int(32*scale),int(32*scale),0,nullptr,DI_NORMAL);
+                    g.ReleaseHDC(dc);
+                }else label(g,L"加载失败",{area.GetRight()-94,area.Y,90,rowH},12,secondary);
+            }
             const float left=x+17;
             label(g,item.title,{left,area.Y+(item.note.empty()?0.f:6.f),content-115,item.note.empty()?rowH:26.f},14,ink,true);
             if(!item.note.empty())label(g,item.note,{left,area.Y+31,content-113,22},12,secondary);
@@ -217,6 +305,12 @@ struct CoveManager::View {
     LRESULT Message(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         auto pos=[&]{return HitAt(GET_X_LPARAM(lp)/scale,GET_Y_LPARAM(lp)/scale);};
         switch(msg){
+        case WM_SETCURSOR:
+            if(preview&&LOWORD(lp)==HTCLIENT){
+                POINT pt{};GetCursorPos(&pt);ScreenToClient(w,&pt);
+                if(previewArea.Contains(pt.x/scale,pt.y/scale)){SetCursor(preview);return TRUE;}
+            }
+            break;
         case WM_NCCALCSIZE:if(wp)return 0;break;
         case WM_GETMINMAXINFO:{
             auto& info=*reinterpret_cast<MINMAXINFO*>(lp);
@@ -277,7 +371,12 @@ struct CoveManager::View {
         case WM_LBUTTONUP:{
             const int picked=down;down=-1;
             if(GetCapture()==w)ReleaseCapture();
-            if(picked>=0&&picked==pos())Activate(picked);
+            const int drop=pos();
+            if(picked>=0&&picked==drop)Activate(picked);
+            else if(picked>=0&&picked<int(hits.size())&&drop>=0&&hits[picked].strip>=0&&hits[picked].strip==hits[drop].strip){
+                const auto action=screen.rows[hits[drop].strip].reorder;
+                if(action){action(hits[picked].index,hits[drop].index);Load();}
+            }
             return 0;
         }
         case WM_KEYDOWN:
@@ -293,9 +392,9 @@ struct CoveManager::View {
             if(wp==VK_F5){Load();return 0;}
             break;
         case RedrawData:if(!pending){pending=true;SetTimer(w,2,125,nullptr);}return 0;
-        case WM_TIMER:if(wp==2){KillTimer(w,2);Load();}return 0;
+        case WM_TIMER:if(wp==3){KillTimer(w,3);CompletePhoto();if(pendingPhoto.valid())SetTimer(w,3,32,nullptr);else Invalidate();return 0;}if(wp==2){KillTimer(w,2);Load();}return 0;
         case WM_DESTROY:
-            KillTimer(w,2);hwnd=nullptr;screen={};hits.clear();photos.clear();build={};
+            Preview(L"");KillTimer(w,3);pendingName.clear();recent.clear();KillTimer(w,2);hwnd=nullptr;screen={};hits.clear();photos.clear();build={};
             hover=key=down=-1;pending=tracking=false;return 0;
         }
         return DefWindowProcW(w,msg,wp,lp);
@@ -308,7 +407,7 @@ struct CoveManager::View {
         auto self=reinterpret_cast<View*>(GetWindowLongPtrW(w,GWLP_USERDATA));
         return self?self->Message(w,m,a,b):DefWindowProcW(w,m,a,b);
     }
-    ~View(){if(hwnd)DestroyWindow(hwnd);photos.clear();if(gdip)GdiplusShutdown(gdip);}
+    ~View(){if(hwnd)DestroyWindow(hwnd);pendingPhoto={};photos.clear();if(gdip)GdiplusShutdown(gdip);}
 };
 CoveManager::CoveManager():view_(std::make_unique<View>()){}
 CoveManager::~CoveManager()=default;

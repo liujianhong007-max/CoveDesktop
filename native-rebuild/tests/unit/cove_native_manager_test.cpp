@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include "apps/shell/cove_playlist.h"
+#include "platform/windows/dynamic_island/domestic_session.h"
 #include <tlhelp32.h>
 #include <psapi.h>
 #include <windowsx.h>
@@ -50,30 +52,30 @@ void click(HWND w,int x,int y){
 void tick(){
     const auto w=app->ManagerHandle();
     if(failed||GetTickCount64()-managerTestEpoch>28000){check(false,"timeout");app->Exit();return;}
-    if(step==15){
+    if(step==17){
         if(!w||native(w)||!app->ManagerReady())return;
         std::cout<<"Advanced loaded\n";++step;PostMessageW(w,WM_CLOSE,0,0);return;
     }
     if(!w||!native(w))return;
     if(step==0)SetWindowPos(w,nullptr,-12000,0,MulDiv(926,GetDpiForWindow(w),96),MulDiv(686,GetDpiForWindow(w),96),SWP_NOACTIVATE|SWP_NOZORDER);
     UpdateWindow(w);
-    if(step<=10){
+    if(step<=12){
         save(w,step);check(!webProcess(),"unexpected WebView process");
-        if(step<10){
-            int i=step+1;click(w,85,i==10?648:65+i*43+20+(i>=1?10:0)+(i>=5?10:0));
+        if(step<12){
+            int i=step+1;click(w,85,i==12?648:65+i*43+20+(i>=1?10:0)+(i>=5?10:0));
         }else{
             PROCESS_MEMORY_COUNTERS_EX p{};GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&p),sizeof(p));
-            std::cout<<"11 native screens. WS "<<p.WorkingSetSize/1024<<" KiB, no WebView expected\n";
+            std::cout<<"13 native screens. WS "<<p.WorkingSetSize/1024<<" KiB, no WebView expected\n";
             app->Open(ManagerPage::WidgetGallery);
         }
-    }else if(step==11){save(w,11);check(!app->ClockRunning(),"unexpected clock");click(w,785,129);}
-    else if(step==12){check(app->ClockRunning(),"clock not enabled");click(w,785,129);}
-    else if(step==13){check(!app->ClockRunning(),"clock not disabled");app->Open(ManagerPage::Dock);}
-    else if(step==14){click(w,805,34);}
-    else if(step==16){save(w,16);SendMessageW(w,WM_CLOSE,0,0);check(!app->ManagerHandle(),"close");app->Open();}
-    else if(step==17){
+    }else if(step==13){save(w,13);check(!app->ClockRunning(),"unexpected clock");click(w,785,129);}
+    else if(step==14){check(app->ClockRunning(),"clock not enabled");click(w,785,129);}
+    else if(step==15){check(!app->ClockRunning(),"clock not disabled");app->Open(ManagerPage::Dock);}
+    else if(step==16){click(w,805,34);}
+    else if(step==18){save(w,18);SendMessageW(w,WM_CLOSE,0,0);check(!app->ManagerHandle(),"close");app->Open();}
+    else if(step==19){
         SetWindowPos(w,nullptr,-12000,0,MulDiv(662,GetDpiForWindow(w),96),MulDiv(484,GetDpiForWindow(w),96),SWP_NOACTIVATE|SWP_NOZORDER);
-        save(w,17);app->Exit();
+        save(w,19);app->Exit();
     }
     ++step;
 }
@@ -90,9 +92,26 @@ int main(){
     o.glassSettingsPath=(dir/"glass.json").u8string();
     o.applicationSettings.preferencesPath=(dir/"app.json").u8string();
     o.wallpaperOptions.root=(dir/"wallpapers").u8string();
+    {
+        using lume::platform::windows::DomesticSession;
+        for(auto player:{L"C:\\Music\\CloudMusic.exe",L"QQMusic.exe",L"kugou",L"kwmusic",L"Soda Music.exe",L"WeSing",L"Bodian"})
+            check(DomesticSession(player)!=nullptr,"domestic session alias");
+        check(!DomesticSession(L"browser.exe")&&!DomesticSession(L"qqmusic.exe.bak"),"unrelated sessions ignored");
+        CovePlaylist source(o.glassSettingsPath);
+        CovePlaylist::List first;first.ids={"x","missing","y","z"};first.mode=1;first.minutes=5;
+        auto second=first;second.mode=2;second.shuffle=true;second.ids={"x","y"};
+        check(source.Save("12",first)&&source.Save("13",second),"save distinct queues");
+        CovePlaylist again(o.glassSettingsPath);
+        const auto library=nlohmann::json::parse(R"([{"id":"x","missing":false},{"id":"missing","missing":true},{"id":"y","missing":false},{"id":"z","missing":false}])");
+        auto one=again.screens.at("12"),two=again.screens.at("13");
+        check(one.Next(library,"x")=="y"&&one.Next(library,"z")=="x"&&two.Next(library,"x")=="y","missing, wrap and shuffle");
+        check(one.due>two.due&&two.due>0&&two.shuffle&&!one.shuffle,"startup/timer independent");
+        two.Schedule(900);one.Schedule(900);
+        check(two.due==0&&one.due==300900,"startup once and timing");
+    }
     DesktopApplication instance(GetModuleHandleW(nullptr),std::move(o));app=&instance;
     managerTestEpoch=GetTickCount64();auto timer=SetTimer(nullptr,0,330,Timer);
     auto result=instance.Run();KillTimer(nullptr,timer);
     std::cout<<"step "<<step<<" exit "<<result<<"\n";
-    return failed||step!=18||result!=0?1:0;
+    return failed||step!=20||result!=0?1:0;
 }

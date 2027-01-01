@@ -603,6 +603,7 @@ struct PlaybackFixture {
         Expect(fs::is_regular_file(stub),"build the sibling mpv controller test to supply the existing IPC stub");
         auto options=ImportOptions(root);options.executable=stub.wstring();
         options.verificationParent=parent;options.balancedMode=balanced;
+        options.performanceSettings.focusBehavior=balanced?"pause":"ignore";
         options.verificationForegroundApplication=[this]{return foregroundApplication.load();};
         session=std::make_unique<Session>(GetModuleHandleW(nullptr),options,[](const auto&){});
     }
@@ -775,7 +776,7 @@ void FailedStaticSwitchKeepsSessionPlaying(const fs::path& base) {
     Expect(importedVideo.ok,"import the next video switch fixture");
     const auto displays=lume::platform::windows::EnumerateMpvDisplays();
     const auto reject=fs::path(fs::u8path(importedVideo.path).wstring()+L".reject-command.json");
-    Write(reject,Json::array({"vf","add","@lume-balanced:fps=30"}).dump());
+    Write(reject,Json::array({"set_property","pause",true}).dump());
     Expect(fixture.session->Restore(),"restore the static switch session");
     fixture.Ready();
     const auto initial=State(*fixture.session);
@@ -1248,6 +1249,15 @@ int main(int argc,char** argv) {
         try {test(base/name);std::cout<<"PASS: "<<name<<'\n';}
         catch(const std::exception& error){++failures;std::cerr<<"FAIL: "<<name<<": "<<error.what()<<'\n';}
     };
+    if(argc==2&&std::string_view(argv[1])=="--display-policy") {
+        run("foreground-pause",ForegroundApplicationPausesVideoInPlace);
+        run("foreground-ignore",ForegroundApplicationPolicyCanBeDisabled);
+        run("early-resume-playback",EarlyResumePlayback);
+        run("failed-static-switch",FailedStaticSwitchKeepsSessionPlaying);
+        run("native-static",[](const auto& root){NativeStaticWithoutPlayer(root,false);});
+        run("native-protected",[](const auto& root){NativeStaticWithoutPlayer(root,true);});
+        fs::remove_all(base);return failures?1:0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--catalog-lifecycle-only") {
         run("session-lifecycle",SessionLifecycle);
         run("download-admission",DownloadAdmission);

@@ -5,7 +5,7 @@
 #include <dxgi1_3.h>
 #include <dcomp.h>
 #include <dwmapi.h>
-#include <d3dcompiler.h>
+
 #include <wrl/client.h>
 #include <algorithm>
 #include <array>
@@ -20,70 +20,8 @@ using namespace minimize_detail;
 namespace {
 // The cross section facing the Dock begins to narrow first. Both the
 // leading and trailing edges finish at the icon with zero end velocity.
-constexpr char Shader[] = R"(
-cbuffer Scene : register(b0) {
-    float4 windowRect, iconRect;
-    float2 canvasSize;
-    float progress, edge;
-    float zoom;
-};
-struct Vertex { float4 pos : SV_POSITION; float2 uv : TEXCOORD; };
-float ease(float t) { t=saturate(t); return t*t*(3-2*t); }
-Vertex vs(uint id : SV_VertexID) {
-    float row=(id/2)/96.0;
-    float column=id%2;
-    bool side=edge>=2;
-    float2 uv=side ? float2(row,column) : float2(column,row);
-    float2 source=windowRect.xy+uv*windowRect.zw;
-    float2 target=iconRect.xy+uv*iconRect.zw;
-    float2 xy=lerp(source,target,ease(progress));
-    if (zoom<.5) {
-        // Measure depth from the far edge of the window toward the icon.
-        // Each border follows a smooth shoulder, a bend, and a narrow neck.
-        bool reverse=edge==1 || edge==2;
-        float depth=reverse ? 1-row : row;
-        float gather=ease(progress/.52);
-        float feed=ease((progress-.20)/.80);
-        float along=lerp(depth,1,feed);
-        float neck=smoothstep(.13,.93,along);
-        neck=neck*neck*(3-2*neck);
-        float crossMix=gather*neck;
-        if (side) xy.y=lerp(source.y,target.y,crossMix);
-        else xy.x=lerp(source.x,target.x,crossMix);
-
-        float start=side ? windowRect.x : windowRect.y;
-        float finish=side ? iconRect.x : iconRect.y;
-        float extent=side ? windowRect.z : windowRect.w;
-        float iconExtent=side ? iconRect.z : iconRect.w;
-        float farEdge=reverse ? start+extent : start;
-        float lip=reverse ? start : start+extent;
-        float targetFar=reverse ? finish+iconExtent : finish;
-        float targetLip=reverse ? finish : finish+iconExtent;
-        // A deeply overlapping window can extend beyond the icon. Keep its
-        // sections in order even when the mouth travels back into the window.
-        float travel=(targetLip-lip)*(reverse ? -1 : 1);
-        float reach=lerp(feed,ease(progress/.64),saturate(1+travel/max(extent,1)));
-        float axial=lerp(lerp(farEdge,targetFar,feed),lerp(lip,targetLip,reach),depth);
-        if (side) xy.x=axial; else xy.y=axial;
-    }
-    Vertex v;
-    v.pos=float4(xy/canvasSize*float2(2,-2)+float2(-1,1),0,1);
-    v.uv=uv;
-    return v;
-}
-Texture2D picture : register(t0);
-SamplerState linearClamp : register(s0);
-float4 ps(Vertex v) : SV_TARGET {
-    float2 size=lerp(windowRect.zw,iconRect.zw,ease(progress));
-    float radius=min(8.0,min(size.x,size.y)*.15);
-    float2 q=abs((v.uv-.5)*size)-size*.5+radius;
-    // Pixel footprint changes as the window bends into the Dock.
-    float sd=length(max(q,0))+min(max(q.x,q.y),0)-radius;
-    float mask=saturate(.5-sd/max(1.0,fwidth(sd)));
-    if (zoom<.5) mask*=1-ease((progress-.86)/.14);
-    return float4(picture.Sample(linearClamp,v.uv).rgb*mask,mask);
-}
-)";
+#include "cove_vs.h"
+#include "cove_ps.h"
 struct Constants { float window[4], icon[4], canvas[2], progress, edge, zoom, pad[3]; };
 bool ValidRect(RECT r) {
     return r.left >= -100000 && r.top >= -100000 && r.right <= 100000 && r.bottom <= 100000 &&
@@ -146,11 +84,8 @@ struct Renderer::Impl {
         if (FAILED(device.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) ||
             FAILED(adapter->GetParent(IID_PPV_ARGS(&factory))) ||
             FAILED(DCompositionCreateDevice(dxgi.Get(),IID_PPV_ARGS(&composition)))) return false;
-        ComPtr<ID3DBlob> v,p;
-        if (FAILED(D3DCompile(Shader,sizeof(Shader),nullptr,nullptr,nullptr,"vs","vs_4_0",0,0,&v,nullptr)) ||
-            FAILED(D3DCompile(Shader,sizeof(Shader),nullptr,nullptr,nullptr,"ps","ps_4_0",0,0,&p,nullptr)) ||
-            FAILED(device->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,&vs)) ||
-            FAILED(device->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,&ps))) return false;
+        if (FAILED(device->CreateVertexShader(cove_vs,sizeof(cove_vs),nullptr,&vs)) ||
+            FAILED(device->CreatePixelShader(cove_ps,sizeof(cove_ps),nullptr,&ps))) return false;
         D3D11_BUFFER_DESC buffer{};
         buffer.ByteWidth=sizeof(Constants); buffer.Usage=D3D11_USAGE_DEFAULT;
         buffer.BindFlags=D3D11_BIND_CONSTANT_BUFFER;

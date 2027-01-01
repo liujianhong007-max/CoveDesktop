@@ -95,6 +95,8 @@ class GlassScene {
     return result;
   }
 
+  HWND sourceOwner = nullptr;
+  ULONGLONG checkedTopology = 0, rescanAt = 0;
   std::vector<Source> SourcesBelow(HWND owner, HWND surface, const RECT& lens) {
     std::vector<Source> sources;
     std::vector<HWND> lowerGlassOwners;
@@ -321,7 +323,25 @@ public:
   template<class BindPipeline>
   bool Render(HWND owner, HWND surface, const RECT& lens, ID3D11Device* device, ID3D11DeviceContext* context,
       std::unique_lock<lume::material::ContextMutex>& contextLock,BindPipeline&& bindPipeline) {
-    const auto visible = SourcesBelow(owner, surface, lens);
+    // Reuse only the window walk. Capture revisions, motion, replacement
+    // surfaces and geometry are still checked independently on every frame.
+    const auto nowScan = GetTickCount64();
+    const auto topology = wake ? wake->Topology() : 0;
+    bool reuse = wake && texture && !pendingScene && owner == sourceOwner &&
+        topology == checkedTopology && nowScan < rescanAt && EqualRect(&previousLens, &lens);
+    if (reuse) for (const auto& s : previousSources) {
+      if (!IsWindow(s.window) || (s.nativeSurface && (!s.surface ||
+          s.surface != g_glassCaptureRegistry.Surface(s.window) ||
+          !EqualRect(&s.bounds, &s.surface->bounds)))) { reuse = false; break; }
+    }
+    auto visible = reuse ? previousSources : SourcesBelow(owner, surface, lens);
+    if (!reuse) {
+      checkedTopology = topology;
+      sourceOwner = owner;
+      rescanAt = nowScan + 125;
+    } else {
+      for (auto& s : visible) if (s.surface) s.surfaceRevision = s.surface->revision.load();
+    }
     const unsigned beforeFrames = captureFrames;
     bool changed = pendingScene || !texture || !EqualRect(&lens, &previousLens) || visible.size() != previousSources.size();
     if (!changed) {

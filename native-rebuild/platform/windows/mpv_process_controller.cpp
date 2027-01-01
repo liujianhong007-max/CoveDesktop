@@ -319,6 +319,12 @@ struct Player {
     std::unique_ptr<wallpaper::StaticImage> image;
     std::optional<wallpaper::StaticImageSource> source;
 
+    // Temporary ownership of the last desktop surface, never a chain.
+    std::unique_ptr<Player> outgoing;
+    ULONGLONG fadeBegan = 0;
+    DWORD fadeMs = 0;
+    bool temporaryLayer = false;
+
     bool Native() const { return image != nullptr; }
     // mpv process state only; native static hosts never count as a process.
     bool Running() const {
@@ -473,14 +479,56 @@ struct MpvProcessController::Impl {
         return true;
     }
 
+    void FinishFade(Player& player) {
+        if (!player.outgoing) return;
+        if (OwnedWindow(player.host)) {
+            SetLayeredWindowAttributes(player.host, 0, 255, LWA_ALPHA);
+            if (player.temporaryLayer && GetParent(player.host) == GetParent(player.outgoing->host)) {
+                const auto style = GetWindowLongPtrW(player.host, GWL_EXSTYLE);
+                SetWindowLongPtrW(player.host, GWL_EXSTYLE, style & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+                RedrawWindow(player.host, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+            }
+        }
+        player.outgoing.reset();
+        player.fadeBegan = 0;
+    }
+
+    // Prepare off-screen first. Only a child of the same desktop layer may
+    // overlap the old host; never create an overlay over an application.
+    bool Present(Player& player, const MpvDisplay& display, int fadeMs) {
+        if (!fadeMs) return Attach(player, display);
+        auto& old = players.at(display.id);
+        if (!Attach(player, display, false)) return false;
+        if (!OwnedWindow(old->host) || GetParent(old->host) != GetParent(player.host))
+            return Attach(player, display);
+        const auto style = GetWindowLongPtrW(player.host, GWL_EXSTYLE);
+        player.temporaryLayer = !(style & WS_EX_LAYERED);
+        if (player.temporaryLayer) SetWindowLongPtrW(player.host, GWL_EXSTYLE, style | WS_EX_LAYERED);
+        if (!SetLayeredWindowAttributes(player.host, 0, 0, LWA_ALPHA) ||
+            !SetWindowPos(old->host, player.host, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)) {
+            SetLayeredWindowAttributes(player.host, 0, 255, LWA_ALPHA);
+            SetWindowLongPtrW(player.host, GWL_EXSTYLE, style);
+            return Attach(player, display);
+        }
+        if (!Attach(player, display)) return false;
+        // Keep the last frame only; retire audio and stop reading the old lease.
+        if (old->Running() && !old->paused && !Pause(*old, true)) {
+            SetLayeredWindowAttributes(player.host, 0, 255, LWA_ALPHA);
+            return true;
+        }
+        player.fadeMs = static_cast<DWORD>(fadeMs);
+        player.outgoing = std::move(old);
+        return true;
+    }
+
     // Shows an already decoded bitmap. A new host is attached before the old
     // backend (native or mpv) is stopped, so failures keep the old wallpaper.
     bool StartNative(std::uint64_t id, const MpvDisplay& display, const std::string& media,
                      std::unique_ptr<wallpaper::StaticImage> image,
-                     std::optional<wallpaper::StaticImageSource> source) {
+                     std::optional<wallpaper::StaticImageSource> source, int fadeMs) {
         const auto found = players.find(id);
         Player* existing = found == players.end() ? nullptr : found->second.get();
-        if (existing && existing->Native() && OwnedWindow(existing->host)) {
+        if (!fadeMs && existing && existing->Native() && OwnedWindow(existing->host)) {
             if (!Attach(*existing, display)) return false;
             auto previous = std::move(existing->image);
             existing->image = std::move(image);
@@ -510,9 +558,9 @@ struct MpvProcessController::Impl {
         // Paint content before the host becomes visible inside the desktop.
         SetWindowLongPtrW(player->host, GWLP_USERDATA,
                           reinterpret_cast<LONG_PTR>(player->image.get()));
-        if (!Attach(*player, display)) return false;  // ~Player destroys the new host.
+        if (!Present(*player, display, fadeMs)) return false;  // ~Player destroys the new host.
         ShowNative(*player);
-        if (existing) StopPlayer(*existing);
+        if (existing && !player->outgoing) StopPlayer(*existing);
         players[id] = std::move(player);
         error.clear();
         return true;
@@ -884,6 +932,7 @@ struct MpvProcessController::Impl {
     }
 
     void StopPlayer(Player& player, bool force = false) {
+        player.outgoing.reset();
         if (player.Native()) {
             // Keep media and playback options so Recover/Start can reuse them.
             if (OwnedWindow(player.host)) DestroyWindow(player.host);
@@ -955,11 +1004,11 @@ struct MpvProcessController::Impl {
             L"--loop-file=inf", L"--keep-open=yes", L"--image-display-duration=inf",
             // Playback reads only local files or the local media bridge. Keep
             // a short decode runway without queueing several seconds of 4K.
-            L"--demuxer-max-bytes=3MiB", L"--demuxer-max-back-bytes=512KiB",
+            L"--demuxer-max-bytes=2MiB", L"--demuxer-max-back-bytes=256KiB",
             L"--demuxer-readahead-secs=0.4",
             // Keep the hardware decoder's two spare surfaces, but avoid
             // allocating a pool per CPU worker or queuing a second present.
-            L"--hwdec-threads=1", L"--swapchain-depth=1",
+            L"--hwdec-threads=1", L"--vd-lavc-threads=4", L"--swapchain-depth=1",
             L"--media-controls=no", L"--show-in-taskbar=no", L"--force-window=yes",
             L"--no-window-dragging", L"--cursor-autohide=no", L"--stop-screensaver=no",
             L"--input-default-bindings=no", L"--no-border", L"--input-cursor=no", L"--no-osc",
@@ -1012,7 +1061,7 @@ struct MpvProcessController::Impl {
         return true;
     }
 
-    bool Start(std::uint64_t id, const std::string& path) {
+    bool Start(std::uint64_t id, const std::string& path, int fadeMs = 0) {
         error.clear();
         if (!CheckThread() || !CheckCancellation()) return false;
         const auto display = FindDisplay(id);
@@ -1020,6 +1069,10 @@ struct MpvProcessController::Impl {
         std::string media;
         bool localVideo = false;
         if (!ResolveMedia(path, media, localVideo)) return false;
+        auto found = players.find(id);
+        if (found != players.end()) FinishFade(*found->second);
+        if (found == players.end() || !found->second->Active() || found->second->paused ||
+            (fadeMs && SamePath(found->second->media, media))) fadeMs = 0;
         if (!IsVideoMedia(media)) {
             // Single-frame images are decoded at the target size and shown by a
             // native GDI host. Loopback images need their exact registered
@@ -1038,7 +1091,7 @@ struct MpvProcessController::Impl {
                 const auto load = LoadNative(media, source ? &*source : nullptr,
                                              width, height, cover, image);
                 if (load == wallpaper::StaticImageLoad::Loaded)
-                    return StartNative(id, *display, media, std::move(image), std::move(source));
+                    return StartNative(id, *display, media, std::move(image), std::move(source), fadeMs);
                 // A corrupt image or cancellation leaves the current wallpaper as is.
                 if (load == wallpaper::StaticImageLoad::Failed) return false;
                 error.clear();
@@ -1046,21 +1099,20 @@ struct MpvProcessController::Impl {
         }
         const auto program = LocalFile(executable);
         if (!program) return Fail("MPV_EXECUTABLE_NOT_FOUND");
-        auto found = players.find(id);
-        if (found != players.end() && found->second->Native()) {
-            // Native → mpv: the new player must be ready before the native host closes.
-            auto& native = *found->second;
+        if (found != players.end() && (found->second->Native() || fadeMs)) {
+            // Keep the old surface until the new player has presented its first frame.
+            auto& previous = *found->second;
             auto player = std::make_unique<Player>();
             if (!Launch(*player, *display, media, localVideo, *program) ||
-                (native.volume && !Volume(*player, native.volume)) ||
-                (!native.cover && !Fit(*player, false)) ||
-                (native.paused && !Pause(*player, true)) || !Attach(*player, *display)) {
+                (previous.volume && !Volume(*player, previous.volume)) ||
+                (!previous.cover && !Fit(*player, false)) ||
+                (previous.paused && !Pause(*player, true)) || !Present(*player, *display, fadeMs)) {
                 const auto failure = error;
                 StopPlayer(*player, true);
                 error = failure;
                 return false;
             }
-            StopPlayer(native);
+            if (!player->outgoing) StopPlayer(previous);
             found->second = std::move(player);
             error.clear();
             return true;
@@ -1114,6 +1166,33 @@ bool MpvProcessController::Start(std::uint64_t id, const std::string& mediaPath)
     return impl_->Start(id, mediaPath);
 }
 
+bool MpvProcessController::StartWithFade(std::uint64_t id, const std::string& mediaPath, int durationMs) {
+    return impl_->Start(id, mediaPath, std::clamp(durationMs, 0, 3000));
+}
+
+DWORD MpvProcessController::FadeDuration(std::uint64_t id) const {
+    const auto found = impl_->players.find(id);
+    return found != impl_->players.end() && found->second->outgoing ? found->second->fadeMs : 0;
+}
+
+bool MpvProcessController::AdvanceFades(ULONGLONG now) {
+    if (!impl_->CheckThread()) return false;
+    bool pending = false;
+    for (auto& entry : impl_->players) {
+        auto& player = *entry.second;
+        if (!player.outgoing) continue;
+        // The first tick comes after any synchronous still export and other displays are ready.
+        if (!player.fadeBegan) player.fadeBegan = now;
+        const auto elapsed = now - player.fadeBegan;
+        if (elapsed >= player.fadeMs || !OwnedWindow(player.host) || !OwnedWindow(player.outgoing->host) ||
+            GetParent(player.host) != GetParent(player.outgoing->host) ||
+            !SetLayeredWindowAttributes(player.host, 0, static_cast<BYTE>(255 * elapsed / player.fadeMs), LWA_ALPHA)) {
+            impl_->FinishFade(player);
+        } else pending = true;
+    }
+    return pending;
+}
+
 bool MpvProcessController::Command(std::uint64_t id, lume::wallpaper::MpvCommand command) {
     impl_->error.clear();
     if (!impl_->CheckThread()) return false;
@@ -1122,7 +1201,9 @@ bool MpvProcessController::Command(std::uint64_t id, lume::wallpaper::MpvCommand
     if (command != lume::wallpaper::MpvCommand::Pause && command != lume::wallpaper::MpvCommand::Resume)
         return impl_->Fail("MPV_COMMAND_INVALID");
     const bool pause = command == lume::wallpaper::MpvCommand::Pause;
+    if (pause) impl_->FinishFade(*player);
     if (player->Native()) {
+        // A still image has nothing to pause; remember it for a later mpv switch.
         player->paused = pause;
         return true;
     }
@@ -1292,6 +1373,7 @@ bool MpvProcessController::EnsurePlayback(std::uint64_t id, bool paused) {
     if (!player) return false;
     const auto display = impl_->FindDisplay(id);
     if (!display || !impl_->Attach(*player, *display)) return false;
+    if (paused) impl_->FinishFade(*player);
     if (player->Native()) {
         player->paused = paused;
         return impl_->RefitNative(*player, player->cover, false);

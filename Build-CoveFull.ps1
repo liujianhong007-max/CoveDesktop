@@ -69,6 +69,19 @@ https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-x
 Archive SHA256 f91b579ecbbf620c7dcd4de100e5a79589fb5ea224e9d2e95c78c792d5eea63a
 d3dcompiler_43.dll (Microsoft Corporation) from the same archive remains subject to Microsoft's terms.
 '@ | Set-Content "$notice/SOURCES.txt" -Encoding utf8
+# Optional Windows publisher signature, independent of the update manifest.
+function Add-CoveSignature([string]$Path) {
+  if (!$env:COVE_SIGN_CERT_SHA1) {return}
+  if ($env:COVE_SIGN_CERT_SHA1 -notmatch '^[0-9a-f]{40}$') {throw "Invalid signing identity"}
+  $cert=Get-Item -LiteralPath "Cert:\CurrentUser\My\$env:COVE_SIGN_CERT_SHA1" -ErrorAction Stop
+  if (!$cert.HasPrivateKey -or !$cert.Verify()) {throw "Trusted signing certificate required"}
+  $argsSign=@{FilePath=$Path; Certificate=$cert; HashAlgorithm='SHA256'}
+  if ($env:COVE_SIGN_TIMESTAMP) {$argsSign.TimestampServer=$env:COVE_SIGN_TIMESTAMP}
+  Set-AuthenticodeSignature @argsSign -ErrorAction Stop | Out-Null
+  if ((Get-AuthenticodeSignature -LiteralPath $Path).Status -ne 'Valid') {throw "Failed to verify $Path"}
+}
+Add-CoveSignature "$out/CoveDesktop.exe"
 & $Compiler /Q "/DReleaseVersion=$version" "/DWebSetup=$cache\$web" "/DOutputFolder=$BuildRoot" "/DPackageDir=$out" "$PSScriptRoot/CoveFull.iss"
 if($LASTEXITCODE -ne 0){throw 'ISCC failed'}
+Add-CoveSignature "$BuildRoot/CoveDesktop-$version-x64-Full-Setup.exe"
 Get-FileHash "$BuildRoot/CoveDesktop-$version-x64-Full-Setup.exe"

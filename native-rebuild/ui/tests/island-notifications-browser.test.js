@@ -14,6 +14,7 @@ function installNotificationFixture({defaults,language}){
     const projected=structuredClone(preferences),effective=structuredClone(preferences);
     if(legacyPreferences){
       delete projected.offWorkStyle;
+      delete projected.updateEnabled;
       Object.assign(projected,{careEnabled:true,weatherEnabled:true,messagesEnabled:true},legacyMasters);
       if(legacyPreferences==='old18'){delete projected.offWorkEnabled;delete projected.offWorkTime;effective.offWorkEnabled=false;}
       if(!projected.careEnabled)for(const key of ['waterEnabled','standEnabled','sleepEnabled','offWorkEnabled'])effective[key]=false;
@@ -54,8 +55,8 @@ function installNotificationFixture({defaults,language}){
     }}};
 }
 
-test('notification page: direct switches, off-work style acknowledgements, migration and persistence',{skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:120000},async t=>{
-  const harness=await createBrowserHarness(fileURLToPath(new URL('../../../build-artifacts/island-direct-switches-squidward-20261110/ui/final',import.meta.url)));
+test('notification page: direct switches, public off-work style, migration and persistence',{skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:120000},async t=>{
+  const harness=await createBrowserHarness(fileURLToPath(new URL('../../../build-artifacts/island-direct-switches-public/ui/final',import.meta.url)));
   try{
     for(const [width,height,language] of [[1536,864,'zh-CN'],[1280,864,'en'],[680,960,'zh-CN'],[680,960,'en']])await t.test(width+'px '+language,async()=>{
       const page=await harness.browser.newPage({viewport:{width,height},reducedMotion:'reduce'}),errors=[],remote=[];
@@ -75,15 +76,13 @@ test('notification page: direct switches, off-work style acknowledgements, migra
         await popup.locator('[data-settings-choice-hour="'+hour+'"]').click();
         await popup.locator('[data-settings-choice-minute="'+minute+'"]').click();return popup;
       };
-      const chooseStyle=async value=>{
-        const popup=await openChoice('offWorkStyle');await popup.locator('[data-settings-choice-value="'+value+'"]').click();
-      };
       await root.waitFor();await page.evaluate(()=>document.fonts.ready);
       await root.locator('.in-icon img').evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
       assert.equal(await root.locator('[data-island-notification-group]').count(),3);
       assert.equal(await root.locator('.in-module__head [role="switch"]').count(),0,'all three title master switches are removed');
       assert.equal(await root.locator('.in-module.is-disabled').count(),0);
-      assert.equal(await page.evaluate(()=>Object.keys(notificationFixture.lastSnapshot().preferences).length),18);
+      assert.equal(await page.evaluate(()=>Object.keys(notificationFixture.lastSnapshot().preferences).length),19);
+      assert.equal(await page.evaluate(()=>notificationFixture.lastSnapshot().preferences.updateEnabled),true);
       for(const key of ['waterEnabled','standEnabled','sleepEnabled','offWorkEnabled','weatherSevere','weatherRain','weatherTemperatureDrop','messagesQQ','messagesWeChat','messagePreview']){
         assert.equal(await control(key).getAttribute('aria-checked'),'false',key);assert.equal(await control(key).isEnabled(),true,key);
       }
@@ -119,17 +118,14 @@ test('notification page: direct switches, off-work style acknowledgements, migra
       // contract to retain the invalid-value rejection check without a native popup.
       await control('offWorkTime').evaluate(node=>{node.value='';node.dispatchEvent(new Event('change',{bubbles:true}));});
       assert.equal(await control('offWorkTime').inputValue(),'18:45');assert.equal(await page.evaluate(()=>notificationFixture.commands.length),beforeInvalid);
-      await chooseStyle('squidward');
-      assert.deepEqual(await page.evaluate(()=>notificationFixture.commands.at(-1)),{version:1,scope:'island-notifications',action:'set',key:'offWorkStyle',value:'squidward'});
-      await page.evaluate(()=>notificationFixture.reply(true));assert.equal(await control('offWorkStyle').inputValue(),'default');
+      assert.deepEqual(await control('offWorkStyle').evaluate(node=>Array.from(node.options,o=>o.value)),['default']);
+      assert.equal(await control('offWorkStyle').inputValue(),'default');
       assert.equal(await root.locator('.in-off-work-style-info,[data-island-off-work-avatar],[data-island-off-work-style-description]').count(),0);
-      await chooseStyle('squidward');await page.evaluate(()=>notificationFixture.reply());
-      assert.equal(await root.locator('.in-off-work-style-info,[data-island-off-work-avatar],[data-island-off-work-style-description]').count(),0,'style selection never renders the removed preview and description');
       assert.equal(await panel.locator(':scope > *').count(),2,'the editor contains only time and style fields');
       assert.equal(await root.locator('audio,[data-island-notification-key="offWorkAudio"]').count(),0);
       assert.equal(await control('standEnabled').getAttribute('aria-checked'),'false','one reminder never enables a sibling');
       await root.evaluate(node=>node.closest('.settings-body').scrollTop=0);
-      await page.screenshot({path:path.join(harness.output,width+'-'+language+'-squidward.png'),fullPage:true});
+      await page.screenshot({path:path.join(harness.output,width+'-'+language+'-off-work.png'),fullPage:true});
       await editor.click();assert.equal(await panel.isVisible(),false);
       await root.locator('[data-island-notification-editor="water"]').click();
       await control('waterIntervalMinutes').fill('90');await page.evaluate(()=>notificationFixture.heartbeat());
@@ -153,7 +149,7 @@ test('notification page: direct switches, off-work style acknowledgements, migra
       assert.equal(await control('waterEnabled').getAttribute('aria-checked'),'true');assert.equal(await control('offWorkEnabled').getAttribute('aria-checked'),'false');
       assert.equal(await control('offWorkTime').inputValue(),'18:00');assert.equal(await control('offWorkStyle').inputValue(),'default');
       await page.evaluate(()=>notificationFixture.setLegacyPreferences(''));
-      assert.equal(await control('offWorkStyle').inputValue(),'squidward');assert.equal(await control('offWorkTime').inputValue(),'18:45');
+      assert.equal(await control('offWorkStyle').inputValue(),'default');assert.equal(await control('offWorkTime').inputValue(),'18:45');
       await page.evaluate(()=>notificationFixture.setRuntime({islandEnabled:true,qq:'access-required',wechat:'disabled'},{legacy:true}));
       assert.equal(await root.locator('[data-island-notification-access]').count(),0);
       await page.evaluate(()=>notificationFixture.setRuntime({islandEnabled:true,qq:'attention',wechat:'disabled'}));
@@ -164,7 +160,7 @@ test('notification page: direct switches, off-work style acknowledgements, migra
       await page.reload();await page.locator('[data-tab="notifications"]').click();
       assert.equal(await control('messagesQQ').getAttribute('aria-checked'),'true');assert.equal(await control('waterEnabled').getAttribute('aria-checked'),'true');
       assert.equal(await page.evaluate(()=>notificationFixture.preferences().waterIntervalMinutes),90);
-      assert.equal(await control('offWorkEnabled').getAttribute('aria-checked'),'true');assert.equal(await control('offWorkStyle').inputValue(),'squidward');
+      assert.equal(await control('offWorkEnabled').getAttribute('aria-checked'),'true');assert.equal(await control('offWorkStyle').inputValue(),'default');
       await control('offWorkEnabled').click();await page.evaluate(()=>notificationFixture.reply());assert.equal(await editor.isDisabled(),true);
       assert.equal(await control('waterEnabled').getAttribute('aria-checked'),'true','turning off one reminder leaves others enabled');
       assert.equal(await page.evaluate(()=>notificationFixture.commands.some(c=>['careEnabled','weatherEnabled','messagesEnabled'].includes(c?.key))),false);

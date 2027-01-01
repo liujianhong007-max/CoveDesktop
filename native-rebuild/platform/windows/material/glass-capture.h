@@ -81,6 +81,7 @@ public:
     std::atomic<ULONGLONG> retryAfter{0};
     std::atomic<bool> retryPending{false};
     uint64_t revision = 0;
+    ULONGLONG probeAfter = 0;
     std::atomic<bool> failed{false};
     // WGC is serialized per HWND. Other consumers keep its last published
     // texture instead of waiting for an OS call on another glass worker.
@@ -417,7 +418,7 @@ public:
       capture->session = capture->pool.CreateCaptureSession(capture->item);
       stage = "FrameHandler";
       capture->frameArrived = capture->pool.FrameArrived([notifications = capture->notifications](const Pool&, const auto&) {
-        notifications->Notify();
+        notifications->Arrived();
       });
       stage = "CaptureStart";
       capture->session.IsCursorCaptureEnabled(false);
@@ -448,7 +449,12 @@ public:
     if (!capture || capture->failed) return false;
     std::unique_lock operation(capture->operationMutex,std::try_to_lock);
     if (!operation.owns_lock() || capture->failed || !capture->pool) return false;
-    capture->lastUsed = GetTickCount64();
+    const auto now=GetTickCount64();
+    capture->lastUsed = now;
+    // Clear under the operation lock before taking frames. A new arrival
+    // during the drain stays armed. Periodically probe even after a lost event.
+    if(!capture->notifications->TakeArrival()&&now<capture->probeAfter)return false;
+    capture->probeAfter=now+125;
     try {
       auto frame = capture->pool.TryGetNextFrame();
       if (!frame) return false;

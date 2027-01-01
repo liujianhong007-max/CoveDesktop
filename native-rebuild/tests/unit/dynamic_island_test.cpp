@@ -1287,11 +1287,12 @@ void CheckNotificationSurface(){
     unsigned activated = 0;
     IslandWindow window(GetModuleHandleW(nullptr), {}, [&]{return allowed&&AllowIslandNotificationState(systemState,false);});
     NotificationIconCache iconCache;
-    for(const auto* key:{"qq","wechat","water","stand","sleep","severe","rain","temperature","preview","off-work","off-work-squidward"}){
+    for(const auto* key:{"qq","wechat","water","stand","sleep","severe","rain","temperature","preview","off-work","lume"}){
         const auto image=iconCache.Load(key);
         Check(image&&image->width<=256&&image->height<=256&&!image->pixels.empty(),"every bundled notification icon decodes within the resource bound");
         Check(iconCache.Load(key)==image,"repeated notices reuse the bounded decoded icon");
     }
+    Check(!iconCache.Load("off-work-squidward"), "public builds omit the legacy off-work artwork");
     Check(!iconCache.Load("../qq")&&!iconCache.Load("QQ")&&!iconCache.Load("unknown"),"notification icons accept only fixed bundled names");
     iconCache.Clear();
     IslandNotification first{"message:first", L"QQ", L"有一条新消息", [&]{++activated;},"qq"};
