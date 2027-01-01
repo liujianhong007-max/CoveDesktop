@@ -298,13 +298,15 @@ for(const [scope,file,requests] of fixtureCases) {
       });
       return;
     }
-    const settingsWrites=commands=>commands.filter(x=>!(x?.scope==='glass-settings'&&x.action==='desktopLayouts'&&x.op==='snapshot'));
+    // The catalog reads both the cursor cat's status and the layout thumbnails.
+    // Exclude only these reads so duplicate writes still fail the ordering check.
+    const settingsWrites=commands=>commands.filter(x=>x!=='v1|window|cat-status'&&
+      !(x?.scope==='glass-settings'&&x.action==='desktopLayouts'&&x.op==='snapshot'));
     let preferences=scope==='weather'?{city:'shanghai'}:{},enabled=false;
     const reply=(applied,revision)=>({...hostMessage(scope,enabled,{applied,revision}),...preferences});
     await withApp(scope,'fixture-enable',async({dom,receive,commands,find})=>{
       receive(reply(false,0));
       receive({version:1,type:'navigate',page:scope});
-      // Opening the catalog also reads layout thumbnails. Keep every write in the order check.
       const writes=()=>settingsWrites(commands);
       const before=writes().length;
       startScript(dom);
