@@ -14,6 +14,7 @@
 #include <limits>
 #include <vector>
 #include <objbase.h>
+#include <thread>
 template<class T> T Resolve(HMODULE module,const char* name){const FARPROC address=GetProcAddress(module,name);T result=nullptr;static_assert(sizeof(result)==sizeof(address));std::memcpy(&result,&address,sizeof(result));return result;}
 void Expect(bool b,const char* text){if(!b){std::cerr<<"FAIL: "<<text<<" error="<<GetLastError()<<'\n';std::exit(1);}}
 unsigned statusEvents=0;
@@ -476,8 +477,13 @@ int main(int argc,char**argv){
  // client (such as text rasterization) must not leave stale WinRT factories
  // for the next material window after its apartment is torn down.
  for(int cycle=0;cycle<3;++cycle){
-   Expect(SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)),"temporary rendering apartment initializes");
-   CoUninitialize();
+   // The UI thread may already be an STA (IME, accessibility or drag/drop).
+   // A fresh thread guarantees an independent MTA init and a real teardown.
+   std::thread temporary([]{
+     Expect(SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)),"temporary rendering apartment initializes");
+     CoUninitialize();
+   });
+   temporary.join();
    const auto restarted=attach(&p);Expect(restarted!=0,"material restarts with DLL still loaded");
    LumeMaterialStatus status{};status.size=sizeof(status);
    for(int n=0;n<100;++n){Pump(50);Expect(inspect(restarted,&status),"inspect restarted material");if(status.failed||status.frameReady)break;}

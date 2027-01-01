@@ -16,6 +16,7 @@ struct WallpaperPageCommand {
     std::uint64_t display = 0;
     int volume = 0;
     bool flag = false;
+    int fadeMs = 0; // Native local selections only. Not accepted from the web bridge.
 };
 bool ValidWallpaperId(std::string_view id) noexcept;
 std::optional<WallpaperPageCommand> ParseWallpaperPageJson(std::wstring_view json) noexcept;

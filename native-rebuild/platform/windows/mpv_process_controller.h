@@ -43,6 +43,12 @@ public:
     MpvProcessController& operator=(const MpvProcessController&) = delete;
 
     bool Start(std::uint64_t displayId, const std::string& mediaPath) override;
+    // Actor-only: keep the existing desktop surface until the replacement is ready.
+    bool StartWithFade(std::uint64_t displayId, const std::string& mediaPath, int durationMs);
+    // Returns true while another animation frame is needed.
+    bool AdvanceFades(ULONGLONG now);
+    // Zero for a first play, a rejected overlap or a completed transition.
+    DWORD FadeDuration(std::uint64_t displayId) const;
     bool Command(std::uint64_t displayId, lume::wallpaper::MpvCommand command) override;
     void Stop(std::uint64_t displayId) override;
     bool Recover(std::uint64_t displayId) override;

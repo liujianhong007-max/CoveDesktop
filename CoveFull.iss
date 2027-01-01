@@ -32,12 +32,28 @@ Name: "zhcn"; MessagesFile: "native-rebuild\packaging\installer-languages\Chines
 [Tasks]
 Name: "desktop"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式"
 
+[Dirs]
+Name: "{app}\ui-recovery"; Flags: setntfscompression
+
 [Files]
 Source: "build-artifacts\native-rebuild\release\LumeSetupShutdown.exe"; Flags: dontcopy
 Source: "{#WebSetup}"; Flags: dontcopy
-Source: "{#PackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PackageDir}\*"; Excludes: "\ui-recovery\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PackageDir}\ui-recovery\*"; DestDir: "{app}\ui-recovery"; Flags: ignoreversion recursesubdirs createallsubdirs setntfscompression
 
 [InstallDelete]
+Type: files; Name: "{app}\ui-recovery\assets\fonts\Anurati.otf"; Check: RetiredAsset('ui-recovery\assets\fonts\Anurati.otf', '9B6C41CB089EA9F682F177D2A5DC21E1828C39E6F20B9A4C11D999DE912E00C3')
+Type: files; Name: "{app}\ui-recovery\assets\fonts\Futurist Fixed-width.ttf"; Check: RetiredAsset('ui-recovery\assets\fonts\Futurist Fixed-width.ttf', 'FA56B33C155DA968B982129F945A985637BBDE3C6A132930D1F2CA21857F902A')
+Type: files; Name: "{app}\ui-recovery\assets\fonts\GeosansLight.ttf"; Check: RetiredAsset('ui-recovery\assets\fonts\GeosansLight.ttf', 'EA0832B1A549C82AB2A0945FF456C41D134478A8337E1CF0201806BF84A96F40')
+Type: files; Name: "{app}\ui-recovery\assets\fonts\Ruthligos.ttf"; Check: RetiredAsset('ui-recovery\assets\fonts\Ruthligos.ttf', '3F080183223F55CC36EAEE935541EFA906386724F8DF69E1A2CEB3FC24F7AD99')
+Type: files; Name: "{app}\ui-recovery\assets\notifications\off-work-squidward.png"; Check: RetiredAsset('ui-recovery\assets\notifications\off-work-squidward.png', '17D67FA370C9D46EB83371B586FF97C33B6CC2111BC73AD5099859E0B6702A88')
+Type: files; Name: "{app}\ui-recovery\assets\notifications\off-work-squidward.wav"; Check: RetiredAsset('ui-recovery\assets\notifications\off-work-squidward.wav', 'F388DE714B023581CE957B60AB5BF13E160E8F6DFBCDD834BA31230E4D884AB1')
+Type: files; Name: "{app}\ui\assets\fonts\Anurati.otf"; Check: RetiredAsset('ui\assets\fonts\Anurati.otf', '9B6C41CB089EA9F682F177D2A5DC21E1828C39E6F20B9A4C11D999DE912E00C3')
+Type: files; Name: "{app}\ui\assets\fonts\Futurist Fixed-width.ttf"; Check: RetiredAsset('ui\assets\fonts\Futurist Fixed-width.ttf', 'FA56B33C155DA968B982129F945A985637BBDE3C6A132930D1F2CA21857F902A')
+Type: files; Name: "{app}\ui\assets\fonts\GeosansLight.ttf"; Check: RetiredAsset('ui\assets\fonts\GeosansLight.ttf', 'EA0832B1A549C82AB2A0945FF456C41D134478A8337E1CF0201806BF84A96F40')
+Type: files; Name: "{app}\ui\assets\fonts\Ruthligos.ttf"; Check: RetiredAsset('ui\assets\fonts\Ruthligos.ttf', '3F080183223F55CC36EAEE935541EFA906386724F8DF69E1A2CEB3FC24F7AD99')
+Type: files; Name: "{app}\ui\assets\notifications\off-work-squidward.png"; Check: RetiredAsset('ui\assets\notifications\off-work-squidward.png', '17D67FA370C9D46EB83371B586FF97C33B6CC2111BC73AD5099859E0B6702A88')
+Type: files; Name: "{app}\ui\assets\notifications\off-work-squidward.wav"; Check: RetiredAsset('ui\assets\notifications\off-work-squidward.wav', 'F388DE714B023581CE957B60AB5BF13E160E8F6DFBCDD834BA31230E4D884AB1')
 Type: files; Name: "{app}\ui\assets\cove\pulse.jpg"; Check: IsRetiredPoster('ui')
 Type: files; Name: "{app}\ui-recovery\assets\cove\pulse.jpg"; Check: IsRetiredPoster('ui-recovery')
 Type: files; Name: "{app}\wallpaper-runtime\VALIDATION-ONLY.txt"; Check: IsPreviousNotice
@@ -121,6 +137,20 @@ begin
   Key := 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   Result := (RegQueryStringValue(HKLM32,Key,'pv',Version) or RegQueryStringValue(HKCU,Key,'pv',Version))
     and (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+function RetiredAsset(Name, KnownHash: String): Boolean;
+var
+  Path: String;
+begin
+  Result := False;
+  Path := ExpandConstant('{app}\') + Name;
+  if not ExtractOnly and FileExists(Path) then
+    try
+      Result := CompareText(GetSHA256OfFile(Path), KnownHash) = 0;
+    except
+      Log('Preserving unreadable asset: ' + Name);
+    end;
 end;
 
 function IsRetiredPoster(Folder: String): Boolean;

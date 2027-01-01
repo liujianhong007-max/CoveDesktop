@@ -954,10 +954,15 @@ bool InitializeAndRun(GlassInstance* glass) {
   int64_t vblankQpc = 0;
   const HANDLE syncTimer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
   struct SyncTimerLease { HANDLE value; ~SyncTimerLease() { if (value) CloseHandle(value); } } syncTimerLease{syncTimer};
+  const bool passiveWidget =
+      lume::window_ids::IsClass(glass->owner,L"LumeNativeDesktopWidget") ||
+      lume::window_ids::IsClass(glass->owner,L"LumeNativeDesktopClock") ||
+      lume::window_ids::IsClass(glass->owner,L"LumeNativeDesktopCalendar");
   unsigned revisionAtVblank = 0;
   double refreshMs = 1000.0 / 60;
   auto vblankAt = std::chrono::steady_clock::now();
   while (!glass->stop.load(std::memory_order_relaxed)) {
+    windowEvents.EnsureListener();
     if (!live && retry.Due(GetTickCount64())) tryCapture();
     if (live) {
       try { lume_glass::RequireMaterialCaptureAccess(); }
@@ -1590,6 +1595,9 @@ bool InitializeAndRun(GlassInstance* glass) {
       presentedOrigin = visualOrigin;
       presentedOpacity = opacity;
     }
+    const bool passiveFrame = passiveWidget && syncTimer && presentedFrames>10 &&
+        refreshMs<=7.0 && !timelineActive && !interactionDirty && !lensMoving &&
+        !replacingCanvas && revision==renderedRevision && !frameTiming;
     ++presentedFrames;
     frameCanvas->fixedOrigin = keepCanvasOrigin;
     interactionDirty = false;
@@ -1631,6 +1639,20 @@ bool InitializeAndRun(GlassInstance* glass) {
       vblankAt=std::chrono::steady_clock::now();
       LARGE_INTEGER at{};QueryPerformanceCounter(&at);vblankQpc=at.QuadPart;
       revisionAtVblank=glass->revision.load();syncPending=true;
+      // On 144 Hz+ desktops the compositor can report the same wallpaper
+      // several times. Coalesce only passive background reflections. Keep
+      // the normal display clock for hover, drag, timelines, Dock and island.
+      if(passiveFrame && revisionAtVblank==revision){
+        POINT cursor{};
+        const RECT bounds{glass->lensX,glass->lensY,glass->lensX+glass->lensWidth,glass->lensY+glass->lensHeight};
+        if(GetCursorPos(&cursor)&&!PtInRect(&bounds,cursor)){
+          LARGE_INTEGER due{};due.QuadPart=-static_cast<LONGLONG>(refreshMs*8100.);
+          if(SetWaitableTimer(syncTimer,&due,0,nullptr,nullptr,FALSE)){
+            const HANDLE handles[2]={glass->wake->Urgent(),syncTimer};
+            WaitForMultipleObjects(2,handles,FALSE,10);
+          }
+        }
+      }
     }else{
       if(presentationOutput){
         LogNative("DisplayVBlankFailed",vblankResult);

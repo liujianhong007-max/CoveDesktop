@@ -23,10 +23,23 @@ add_library(LumeMinimizeHook SHARED minimize_animation_hook.cpp minimize_animati
 set_target_properties(LumeMinimizeHook PROPERTIES PREFIX "" OUTPUT_NAME "LumeMinimizeHook${LUME_MINIMIZE_BITS}"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_link_libraries(LumeMinimizeHook PRIVATE lume-minimize-animation-core user32 gdi32 dwmapi d2d1 shell32 advapi32 ole32 oleaut32 uuid)
-add_executable(LumeMinimizeHost WIN32 minimize_animation_host.cpp dock_genie_renderer.cpp)
+# Compile the local warp at build time, including for the other-bitness host.
+file(GLOB sdk_bins "C:/Program Files (x86)/Windows Kits/10/bin/*/x64")
+list(SORT sdk_bins COMPARE NATURAL ORDER DESCENDING)
+find_program(COVE_FXC fxc HINTS ${sdk_bins} REQUIRED)
+foreach(profile IN ITEMS vs ps)
+  set(output "${CMAKE_CURRENT_BINARY_DIR}/cove_${profile}.h")
+  add_custom_command(OUTPUT "${output}"
+    COMMAND "${COVE_FXC}" /nologo /O3 /T ${profile}_4_0 /E ${profile}
+            /Vn cove_${profile} /Fh "${output}" "${CMAKE_CURRENT_SOURCE_DIR}/dock_genie_shader.hlsl"
+    DEPENDS dock_genie_shader.hlsl VERBATIM)
+  list(APPEND shader_headers "${output}")
+endforeach()
+add_executable(LumeMinimizeHost WIN32 minimize_animation_host.cpp dock_genie_renderer.cpp ${shader_headers})
+target_include_directories(LumeMinimizeHost PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(LumeMinimizeHost PROPERTIES OUTPUT_NAME "LumeMinimizeHost${LUME_MINIMIZE_BITS}"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-target_link_libraries(LumeMinimizeHost PRIVATE lume-minimize-animation-core user32 d3d11 dxgi dcomp d3dcompiler dwmapi)
+target_link_libraries(LumeMinimizeHost PRIVATE lume-minimize-animation-core user32 d3d11 dxgi dcomp dwmapi)
 add_dependencies(LumeMinimizeHost LumeMinimizeHook)
 add_library(lume-minimize-animation-runtime STATIC minimize_animation_runtime.cpp)
 target_link_libraries(lume-minimize-animation-runtime PUBLIC lume-minimize-animation-core PRIVATE user32)
@@ -78,7 +91,7 @@ if(NOT LUME_MINIMIZE_STANDALONE)
       -OutputDirectory "${CMAKE_BINARY_DIR}" -Architecture "${LUME_MINIMIZE_COMPANION}"
     DEPENDS build-minimize-hosts.ps1 CMakeLists.txt
       minimize_animation_hook.cpp minimize_animation_hook.def minimize_animation_host.cpp
-      minimize_animation_ipc.h dock_genie_renderer.cpp dock_genie_renderer.h dock_genie_packet.h
+      minimize_animation_ipc.h dock_genie_shader.hlsl dock_genie_renderer.cpp dock_genie_renderer.h dock_genie_packet.h
       "${LUME_MINIMIZE_ROOT}/platform/windows/lume_window_ids.h"
       "${LUME_MINIMIZE_ROOT}/platform/windows/dock/dock_animation_targets.h"
       "${LUME_MINIMIZE_ROOT}/platform/windows/dock/dock_slots.h" NOTICE.md SOURCES.md

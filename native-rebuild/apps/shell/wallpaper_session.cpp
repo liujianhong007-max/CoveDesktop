@@ -551,8 +551,10 @@ struct WallpaperSession::Impl {
             if(w==WTS_SESSION_LOCK)self->locked=true;
             if(w==WTS_SESSION_UNLOCK){
                 const bool wasInactive=self->Inactive();
-                self->locked=false;self->suspended=false;self->displayOff=false;
-                self->unlockedPending=true;
+                // Desktop wake can produce a duplicate unlock without a lock.
+                // Only a real lock may activate "do not restart after lock".
+                if(self->locked.exchange(false))self->unlockedPending=true;
+                self->suspended=false;self->displayOff=false;
                 if(wasInactive)++self->gpuRefreshGeneration;
                 ++self->resumeGeneration;
             }
@@ -668,7 +670,8 @@ struct WallpaperSession::Impl {
         return result;
     }
     bool SetBalancedMode(bool enabled) {
-        auto settings=performanceSettings;
+        PerformanceSettings settings;
+        {std::lock_guard<std::mutex> lock(queueMutex);settings=performanceSettings;}
         settings.fullscreenBehavior=enabled?"pause":"ignore";
         return SetPerformanceSettings(settings);
     }
@@ -848,14 +851,14 @@ struct WallpaperSession::Impl {
         }
         if(post&&window&&!stopping)PostMessageW(window,NotifyMessage,0,0);
     }
-    bool StartPlayback(const lume::wallpaper::PlaybackPreference& pref,bool updateStill=true) {
-        const bool started=StartPlaybackOnce(pref);
+    bool StartPlayback(const lume::wallpaper::PlaybackPreference& pref,bool updateStill=true,int fadeMs=0) {
+        const bool started=StartPlaybackOnce(pref,fadeMs);
         if(started&&updateStill)ApplySignInStill(pref);
         diag::Log("wallpaper",started?"display "+std::to_string(pref.display)+" playing "+pref.wallpaperId:
             "display "+std::to_string(pref.display)+" failed to play "+pref.wallpaperId+": "+errors[pref.display]);
         return started;
     }
-    bool StartPlaybackOnce(const lume::wallpaper::PlaybackPreference& pref) {
+    bool StartPlaybackOnce(const lume::wallpaper::PlaybackPreference& pref,int fadeMs) {
         const auto entry=library.Find(pref.wallpaperId);
         if(!entry){errors[pref.display]="WALLPAPER_LIBRARY_NOT_FOUND";return false;}
         if(!playerAvailable&&entry->item.kind==lume::wallpaper::MediaKind::Video) {
@@ -874,7 +877,7 @@ struct WallpaperSession::Impl {
         const bool autoPause=monitor!=displays.end()&&ShouldPause(*monitor);
         const auto previousPlayer=controller->PlayerIdentity(pref.display);
         const auto refreshGeneration=gpuRefreshGeneration.load();
-        if(!controller->Start(pref.display,resolved.path)) {
+        if(!controller->StartWithFade(pref.display,resolved.path,autoPause||pref.paused?0:fadeMs)) {
             // Start either restores the previous media or stops its owned player.
             errors[pref.display]=controller->LastError();return false;
         }
@@ -929,7 +932,7 @@ struct WallpaperSession::Impl {
             const auto previousFailure=errors[command.display];
             if(pref==next.displays.end()){next.displays.push_back({command.display,command.id,false,0,true});pref=next.displays.end()-1;}
             else {pref->wallpaperId=command.id;pref->paused=false;}
-            if(!StartPlayback(*pref,false)){
+            if(!StartPlayback(*pref,false,command.fadeMs)){
                 if(wasLockSuppressed)lockSuppressed.insert(command.display);
                 error=errors[command.display];
                 // A rejected candidate can leave the previous media restored
@@ -967,11 +970,11 @@ struct WallpaperSession::Impl {
         ResetRecovery(command.display,GetTickCount64());
         ReleaseMedia();Publish();
     }
-    void ApplyOnDisplays(const std::string& id,const std::vector<std::uint64_t>& targets,bool cancelDownload=false) {
+    void ApplyOnDisplays(const std::string& id,const std::vector<std::uint64_t>& targets,bool cancelDownload=false,int fadeMs=0) {
         std::string failure;
         for(const auto display:targets) {
             if(stopping||(cancelDownload&&cancel))break;
-            ui::WallpaperPageCommand command;command.action=Action::Apply;command.id=id;command.display=display;
+            ui::WallpaperPageCommand command;command.action=Action::Apply;command.id=id;command.display=display;command.fadeMs=fadeMs;
             Control(command);
             if(!error.empty()&&failure.empty())failure=error;
         }
@@ -1000,7 +1003,7 @@ struct WallpaperSession::Impl {
         if(targets.empty()){error="WALLPAPER_DISPLAY_MISSING";Publish();return;}
         if(IsDownloaded(command.id)) {
             SupersedePendingApply(targets);
-            ApplyOnDisplays(command.id,targets);
+            ApplyOnDisplays(command.id,targets,false,command.fadeMs);
         }else RequestDownload(command.id,std::move(targets),requestCancellation);
     }
     void LoadCatalog() {
@@ -1784,6 +1787,7 @@ struct WallpaperSession::Impl {
                 const auto now=GetTickCount64();
                 wait=std::min(wait,frameSweepAt<=now?0UL:static_cast<DWORD>(frameSweepAt-now));
             }
+            if(controller&&controller->AdvanceFades(GetTickCount64()))wait=std::min(wait,16UL);
             MsgWaitForMultipleObjects(1,&wake,FALSE,wait,QS_ALLINPUT);
             MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
             std::deque<Job> pending;
