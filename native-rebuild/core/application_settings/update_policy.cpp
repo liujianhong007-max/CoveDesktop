@@ -65,8 +65,8 @@ ManifestResult EvaluateManifest(std::string_view body, std::string_view current)
         ManifestResult result{{"available", version, 0}, {}, {url, checksum, json["size"].get<std::uint64_t>()}};
         // This optional member is inside the same signed payload. Never accept
         // an arbitrary patch URL, or a patch meant for a different baseline.
-        if (json.contains("delta") && json["delta"].is_object()) {
-            const auto& patch=json["delta"];
+        const auto selectPatch = [&](const decltype(json)& patch) {
+            if(!patch.is_object()) return;
             if (patch.contains("from") && patch.at("from")==std::string(current) &&
                 patch.contains("size") && patch.at("size").is_number_unsigned() &&
                 patch.contains("sha256") && patch.at("sha256").is_string()) {
@@ -75,6 +75,13 @@ ManifestResult EvaluateManifest(std::string_view body, std::string_view current)
                 if(bytes>=2 && bytes<result.installer.size && hash.size()==64 &&
                    hash.find_first_not_of("0123456789abcdefABCDEF")==std::string::npos)
                     result.delta={routes::DeltaAsset(version,std::string(current),false),hash,bytes};
+            }
+        };
+        if (json.contains("delta")) selectPatch(json["delta"]);
+        if (json.contains("deltas") && json["deltas"].is_array() && json["deltas"].size() <= 5) {
+            for (const auto& item : json["deltas"]) {
+                if (result.delta.size) break;
+                selectPatch(item);
             }
         }
         return result;

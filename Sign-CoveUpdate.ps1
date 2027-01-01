@@ -1,5 +1,5 @@
 # PowerShell 7 on the release machine. Publish updates.json only after the asset is available.
-param([Parameter(Mandatory)][string]$Installer,[string]$Delta,[string]$OutputFile="$PSScriptRoot/updates.json")
+param([Parameter(Mandatory)][string]$Installer,[string[]]$Delta,[string]$OutputFile="$PSScriptRoot/updates.json")
 $ErrorActionPreference='Stop'
 $file=Get-Item -LiteralPath $Installer
 $version=$file.VersionInfo.FileVersion.Trim()
@@ -13,14 +13,24 @@ $record=[ordered]@{
  sha256=$hash
  size=$file.Length
 }
-if($Delta){
-  $part=Get-Item -LiteralPath $Delta
+if(@($Delta).Count -gt 5){throw 'At most five baselines'}
+$parts=@{}
+foreach($path in $Delta){
+  $part=Get-Item -LiteralPath $path
   if($part.Name -cnotmatch '^CoveDesktop-(\d+\.\d+\.\d+\.\d+)-to-(\d+\.\d+\.\d+\.\d+)-x64-Delta\.exe$'){throw 'Unexpected patch name'}
   $from=$Matches[1]
   if($Matches[2] -cne $version -or [version]$from -ge [version]$version -or $part.Length -ge $file.Length){throw 'Patch not applicable'}
-  $record.delta=[ordered]@{from=$from;size=$part.Length;sha256=(Get-FileHash -LiteralPath $part.FullName).Hash}
+  if($parts.ContainsKey($from)){throw 'Repeated patch baseline'}
+  $parts[$from]=[ordered]@{from=$from;size=$part.Length;sha256=(Get-FileHash -LiteralPath $part.FullName).Hash}
 }
-$payload=$record | ConvertTo-Json -Compress
+if($parts.Count){
+  # The first 36 build can only read the single legacy field.
+  $ordered=@($parts.Keys | Sort-Object {[version]$_} -Descending)
+  $primary=if($parts.ContainsKey('1.1.7.36')){'1.1.7.36'}else{$ordered[0]}
+  $record.delta=$parts[$primary]
+  if($parts.Count -gt 1){$record.deltas=@(foreach($base in $ordered){if($base -ne $primary){$parts[$base]}})}
+}
+$payload=$record | ConvertTo-Json -Compress -Depth 6
 $key=[Security.Cryptography.CngKey]::Open('CoveDesktop.liujianhong007-max.Update.v1')
 $ec=[Security.Cryptography.ECDsaCng]::new($key)
 try {
